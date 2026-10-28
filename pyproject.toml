@@ -1,0 +1,26 @@
+[project]
+name = "florida-conservation-priority-mapper"
+version = "0.1.0"
+description = "A reproducible GIS workflow for screening Florida parcels for conservation priorities."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "geopandas>=1.0",
+    "pyogrio>=0.9",
+    "shapely>=2.0",
+    "pyproj>=3.6",
+]
+
+[dependency-groups]
+dev = ["ruff>=0.8"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/florida_mapper"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
