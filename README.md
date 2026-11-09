@@ -42,46 +42,48 @@ Streamlit opens the parcel explorer in your browser. It reads the processed GeoP
 
 The default data path is `data/processed/tampa_parcel_review.gpkg`. You can change the path and layer in the sidebar to browse another processed GeoPackage with the same output fields.
 
-### Fetch public DEP hydrography for the displayed parcel area
+### Fetch source layers for a study area
 
-Use the sidebar button **Fetch DEP hydrography for this area** to retrieve the FHD 24K Area features that intersect the bounding box of the selected parcel layer. The app queries Florida DEP's public ArcGIS service in batches, stores the result at `data/processed/fhd_24k_areas.gpkg`, and writes a small metadata sidecar with the source URL, retrieval time, query extent, and feature count. Turn on **Show DEP FHD 24K water areas** to display it as a toggleable map layer. The request is limited to the loaded parcel layer's extent; it does not download the entire state. It uses the public FHD area polygon layer and does not yet calculate hydrology indicators or fetch the line and waterbody layers. DEP describes FHD as a statewide hydrography dataset and publishes its service through the [DEP Open Data Portal](https://geodata.dep.state.fl.us/).
+The source fetch CLI takes an AOI independently of parcel data. During development, use a small WGS84 bounding box or a county boundary file. The ArcGIS sources query the AOI envelope, retrieve features in bounded batches, and then keep only complete features that intersect the exact AOI geometry. The parcel request is restricted to `PARCEL_ID`, `PARCELNO`, and `CO_NO`. Outputs use EPSG:4326 for interchange and include a metadata sidecar; later processing should reproject them to the chosen analysis CRS.
 
-The fetch can also run from Terminal:
-
-```bash
-uv run python -m florida_mapper.fetch_fhd_areas \
-  --parcels data/processed/tampa_parcel_review.gpkg \
-  --parcel-layer tampa_parcel_review \
-  --output data/processed/fhd_24k_areas.gpkg
-```
-
-## Statewide processing
-
-For a statewide run, first build a geometry-only conservation cache in the same projected CRS as the parcel analyses. This is a one-time operation per conservation-data release; keep the original geodatabase unchanged.
+For a tiny Tampa-area smoke run, replace the example coordinates with any suitable longitude/latitude bounds:
 
 ```bash
-uv run python -m florida_mapper.cache_protected \
-  --source data/raw/AlreadyConserved/FloridaConservationLands.gdb \
-  --source-layer flma \
-  --target-crs EPSG:6439 \
-  --output data/processed/conservation_lands_epsg6439.gpkg
+uv run python -m florida_mapper.fetch \
+  --bbox -82.38 28.07 -82.36 28.08 \
+  --region tampa_smoke_test \
+  --sources parcels landcover hydrography conservation
 ```
 
-Then process one county at a time from the parcel source. The conservation cache is spatially filtered to each county's parcel extent, and the county filter is applied while reading the parcel source.
+The command saves each extract under `data/raw/fetched/tampa_smoke_test/`. For a more realistic test, pass an independently sourced county polygon with `--aoi-file path/to/counties.gpkg --aoi-layer counties --region hillsborough`. The DEP land-cover, DEP FHD 24K Area, and statewide parcel services are spatially queried. FNAI publishes FLMA as a downloadable archive rather than an AOI query service, so the fetcher downloads the current archive once into `data/raw/fetched/_source_cache/` and locally subsets complete intersecting features for each region. That source archive is statewide even for a small AOI; versioned filenames let a later FNAI release be cached separately.
+
+For statewide work, repeat the same command county by county, using one county polygon and a distinct `--region` each time. This bounds each request and gives the later pipeline a county-sized unit of work. The fetch step currently retrieves source data only; indicator calculations, score standardization, and weights are not yet implemented. DEP describes the [statewide land-use/land-cover layer](https://geodata.dep.state.fl.us/datasets/FDEP::statewide-land-use-land-cover/about) and [Florida Hydrography Dataset](https://floridadep.gov/dear/watershed-services-program/content/about-florida-hydrography-dataset); the [FNAI GIS data page](https://www.fnai.org/publications/gis-data) publishes Florida Conservation Lands; and the parcel service is published through [Florida's cadastral GIS data service](https://floridarevenue.com/property/Pages/DataPortal_RequestAssessmentRollGISData.aspx).
+
+## County processing
+
+The fetch stage is county-AOI based, so statewide work should fetch one county at a time. For example, after obtaining a county-boundary layer:
+
+```bash
+uv run python -m florida_mapper.fetch \
+  --aoi-file data/raw/florida_counties.gpkg \
+  --aoi-layer counties \
+  --region hillsborough \
+  --sources all
+```
+
+This produces that county's parcels, land cover, hydrography, and FNAI conservation lands in `data/raw/fetched/hillsborough/`. The existing parcel-overlap command can then use the fetched parcel and conservation extracts:
 
 ```bash
 uv run python -m florida_mapper \
-  --parcels data/raw/florida_statewide_parcels.gpkg \
+  --parcels data/raw/fetched/hillsborough/parcels.gpkg \
   --parcel-id-column PARCEL_ID \
-  --county-column COUNTY_CODE \
-  --county-value 01 \
-  --protected data/processed/conservation_lands_epsg6439.gpkg \
-  --protected-layer conservation_lands \
+  --protected data/raw/fetched/hillsborough/fnai_flma.gpkg \
+  --protected-layer fnai_flma \
   --target-crs EPSG:6439 \
-  --output data/processed/counties/county_01_parcel_review.gpkg
+  --output data/processed/counties/hillsborough_parcel_review.gpkg
 ```
 
-Use the source's documented county field and code mapping. For the supplied Tampa subset, `CO_NO` includes code 39 and code 0; confirm what code 0 means before excluding those records or treating 39 as a confirmed county mapping. Save each county to a separate output so an interrupted statewide run can resume without overwriting completed counties.
+The fetching step is implemented for all four sources; the later pipeline still only calculates parcel-to-conservation overlap. It does not yet calculate land-cover or hydrology indicators, normalize indicator values, or apply weights. Use a separate `--region` and output path for each county so completed counties remain available if a later county run needs to be repeated. The Streamlit viewer can display the fetched hydrography GeoPackage when you enter its path in the sidebar; it no longer fetches data itself.
 
 Use `--parcel-columns FIELD1,FIELD2` to keep additional non-sensitive fields required for analysis. Avoid carrying owner names, mailing or site addresses, contact details, or sale records into derived outputs unless the project has a clear need for them. Use a projected CRS with linear units; the program converts calculated areas to square metres.
 

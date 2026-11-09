@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import sys
 from pathlib import Path
 from typing import Any
 
@@ -16,11 +15,9 @@ from streamlit_folium import st_folium
 
 
 PROJECT_ROOT = Path(__file__).resolve().parent
-sys.path.insert(0, str(PROJECT_ROOT / "src"))
-from florida_mapper.fetch_fhd_areas import fetch_fhd_areas
 
 DEFAULT_GPKG = PROJECT_ROOT / "data" / "processed" / "tampa_parcel_review.gpkg"
-DEFAULT_HYDRO_GPKG = PROJECT_ROOT / "data" / "processed" / "fhd_24k_areas.gpkg"
+DEFAULT_HYDRO_GPKG = Path("data/raw/fetched/tampa_smoke_test/fhd_24k_areas.gpkg")
 DEFAULT_LAYER = "tampa_parcel_review"
 TABLE_COLUMNS = [
     "analysis_row_id",
@@ -247,23 +244,19 @@ if missing_columns:
     )
     st.stop()
 
-hydro_path = DEFAULT_HYDRO_GPKG
 with st.sidebar:
-    st.header("Optional source data")
-    st.caption("Fetch public DEP FHD water-area features intersecting this parcel layer's extent.")
-    if st.button("Fetch DEP hydrography for this area"):
-        try:
-            with st.spinner("Querying DEP and saving a local GeoPackage…"):
-                feature_count, saved_path = fetch_fhd_areas(parcels, hydro_path)
-            st.success(f"Saved {feature_count:,} features to {saved_path.name}.")
-            load_hydro.clear()
-        except Exception as exc:
-            st.error(f"Hydrography fetch failed: {exc}")
+    st.header("Fetched source data")
+    hydro_path_text = st.text_input("DEP FHD GeoPackage path", str(DEFAULT_HYDRO_GPKG))
+    hydro_path = Path(hydro_path_text).expanduser()
+    if not hydro_path.is_absolute():
+        hydro_path = PROJECT_ROOT / hydro_path
     show_hydro = st.checkbox(
         "Show DEP FHD 24K water areas",
         value=hydro_path.is_file(),
         disabled=not hydro_path.is_file(),
     )
+    if not hydro_path.is_file():
+        st.caption("Fetch hydrography from Terminal, then enter its GeoPackage path here.")
 
 hydro_areas = None
 if show_hydro and hydro_path.is_file():
@@ -271,7 +264,7 @@ if show_hydro and hydro_path.is_file():
         hydro_stat = hydro_path.stat()
         hydro_areas = load_hydro(str(hydro_path), hydro_stat.st_mtime_ns, hydro_stat.st_size)
     except Exception as exc:
-        st.warning(f"Could not read the cached DEP hydrography layer: {exc}")
+        st.warning(f"Could not read the selected DEP hydrography layer: {exc}")
 
 with st.sidebar:
     st.header("Filters")
