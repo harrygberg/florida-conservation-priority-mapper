@@ -42,6 +42,48 @@ Streamlit opens the parcel explorer in your browser. It reads the processed GeoP
 
 The default data path is `data/processed/tampa_parcel_review.gpkg`. You can change the path and layer in the sidebar to browse another processed GeoPackage with the same output fields.
 
+## Run the whole workflow for a region
+
+One command chains preflight, fetch, parcel preparation, indicators and scoring, stopping at
+the first stage that cannot produce what the next one needs.
+
+```bash
+uv run python -m florida_mapper.pipeline \
+  --bbox -82.38 28.07 -82.36 28.08 \
+  --region tampa_test \
+  --target-crs EPSG:6439
+```
+
+It writes `data/processed/<region>_parcel_review.gpkg` and
+`data/processed/<region>_parcel_scored.gpkg`. `--target-crs` must be a projected CRS suitable
+for the region, because areas and distances are measured in its units. Add `--skip-fetch` to
+reuse extracts already under `data/raw/fetched/<region>/`, which is the fast loop while
+adjusting weights.
+
+### Check the sources before fetching
+
+The pipeline runs this first, but it is also a command of its own:
+
+```bash
+uv run python -m florida_mapper.preflight \
+  --bbox -82.38 28.07 -82.36 28.08 --parcel-fields scoring
+```
+
+Each check is one small request. It confirms every service is reachable and supports Query,
+that the requested parcel fields exist, that each source actually has features in this AOI,
+that the FNAI page still publishes a versioned archive, and that the output directory is
+writable with room for the statewide download. It exits non-zero if any check fails, naming
+the source and what to do, rather than failing part-way through a long fetch.
+
+A source with no features in the AOI is a failure rather than a warning: the fetch writes no
+GeoPackage for it, and a missing conservation extract makes the preparation step impossible.
+
+### Scoring
+
+Indicator definitions, direction and weights live in `config/indicators.toml`; see
+[docs/SCORING.md](docs/SCORING.md) for the standardisation method, how missing data is handled,
+and what validation does and does not establish.
+
 ### Fetch source layers for a study area
 
 The source fetch CLI takes an AOI independently of parcel data. During development, use a small WGS84 bounding box or a county boundary file. The ArcGIS sources query the AOI envelope, retrieve features in bounded batches, and then keep only complete features that intersect the exact AOI geometry. The parcel request is restricted to `PARCEL_ID`, `PARCELNO`, and `CO_NO`. Outputs use EPSG:4326 for interchange and include a metadata sidecar; later processing should reproject them to the chosen analysis CRS.

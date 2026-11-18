@@ -4,13 +4,16 @@ from __future__ import annotations
 
 import argparse
 import re
+from collections.abc import Sequence
 from pathlib import Path
+
+import geopandas as gpd
 
 from .aoi import load_aoi
 from .sources.conservation import fetch_fnai_flma
 from .sources.hydrography import fetch_fhd_areas
 from .sources.landcover import fetch_landcover
-from .sources.parcels import fetch_parcels
+from .sources.parcels import FIELD_SETS, PARCEL_FIELDS, fetch_parcels
 
 FETCHERS = {
     "parcels": (fetch_parcels, "parcels.gpkg"),
@@ -25,6 +28,43 @@ def _safe_region_name(value: str) -> str:
     if not result:
         raise ValueError("The region name must include letters or numbers.")
     return result
+
+
+def fetch_sources(
+    aoi: gpd.GeoDataFrame,
+    *,
+    region: str,
+    sources: Sequence[str],
+    parcel_fields: Sequence[str] = PARCEL_FIELDS,
+    output_root: Path = Path("data/raw/fetched"),
+) -> tuple[dict[str, Path], list[tuple[str, str]]]:
+    """Fetch each requested source into ``output_root/region``.
+
+    Sources are independent: one failing does not stop the others, and successful outputs are
+    kept. Returns the files written keyed by source name, and a list of (source, message) for
+    those that did not complete, so a caller can decide whether to continue.
+    """
+    output_dir = output_root / region
+    output_dir.mkdir(parents=True, exist_ok=True)
+    outputs: dict[str, Path] = {}
+    failures: list[tuple[str, str]] = []
+
+    for source in sources:
+        try:
+            if source == "conservation":
+                count, output = fetch_fnai_flma(
+                    aoi, output_dir / "fnai_flma.gpkg", output_root / "_source_cache"
+                )
+            elif source == "parcels":
+                count, output = fetch_parcels(aoi, output_dir / "parcels.gpkg", parcel_fields)
+            else:
+                fetcher, filename = FETCHERS[source]
+                count, output = fetcher(aoi, output_dir / filename)
+            outputs[source] = output
+            print(f"{source}: {count:,} features -> {output}")
+        except Exception as exc:  # noqa: BLE001 - let remaining independent sources finish.
+            failures.append((source, str(exc)))
+    return outputs, failures
 
 
 def main() -> None:
@@ -48,6 +88,15 @@ def main() -> None:
         help="Sources to fetch. Defaults to all four.",
     )
     parser.add_argument(
+        "--parcel-fields",
+        choices=tuple(FIELD_SETS),
+        default="identifiers",
+        help=(
+            "Parcel attributes to request. 'identifiers' (default) fetches IDs and geometry; "
+            "'scoring' adds the use-code and valuation fields the scoring step reads."
+        ),
+    )
+    parser.add_argument(
         "--output-root",
         type=Path,
         default=Path("data/raw/fetched"),
@@ -65,27 +114,17 @@ def main() -> None:
     except Exception as exc:  # noqa: BLE001 - report input/data-source errors via argparse.
         parser.error(str(exc))
 
-    output_dir = args.output_root / region
-    output_dir.mkdir(parents=True, exist_ok=True)
-    selected_sources = ALL_SOURCES if "all" in args.sources else args.sources
-    failures: list[tuple[str, str]] = []
-
-    for source in selected_sources:
-        try:
-            if source == "conservation":
-                count, output = fetch_fnai_flma(
-                    aoi,
-                    output_dir / "fnai_flma.gpkg",
-                    args.output_root / "_source_cache",
-                )
-            else:
-                fetcher, filename = FETCHERS[source]
-                count, output = fetcher(aoi, output_dir / filename)
-            print(f"{source}: saved {count:,} features to {output}")
-        except Exception as exc:  # noqa: BLE001 - let remaining independent sources finish.
-            failures.append((source, str(exc)))
-            print(f"{source} fetch failed: {exc}")
-
+    outputs, failures = fetch_sources(
+        aoi,
+        region=region,
+        sources=ALL_SOURCES if "all" in args.sources else args.sources,
+        parcel_fields=FIELD_SETS[args.parcel_fields],
+        output_root=args.output_root,
+    )
+    for source, path in outputs.items():
+        print(f"{source}: saved to {path}")
+    for source, message in failures:
+        print(f"{source} fetch failed: {message}")
     if failures:
         parser.exit(1, "One or more sources did not complete; successful outputs were retained.\n")
 

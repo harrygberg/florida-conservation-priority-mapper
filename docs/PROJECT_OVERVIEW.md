@@ -23,8 +23,11 @@ ArcGIS layers are queried using the AOI envelope; returned features are then fil
 - The FNAI FLMA source is published as a versioned statewide ZIP. The archive is cached under `data/raw/fetched/_source_cache/`; its features are extracted and locally filtered for each AOI.
 - ArcGIS layers are queried again every time the fetch command runs. There is not yet a freshness check for existing AOI outputs. A cache check and a `--force` refresh option are planned.
 - `src/florida_mapper/__main__.py` parses processing options, calls `prepare_parcels`, writes the output GeoPackage, and prints summary counts. The geometry repair, reprojection, and parcel/conservation overlap calculations are in `processing.py`.
-- The current analysis only measures conservation-land overlap. Land-cover and hydrology indicators, score standardization, and weights are not implemented.
-- `app.py` is a viewer, not a fetch orchestrator. Run fetch and processing commands separately, then select the local GeoPackages in the app.
+- `src/florida_mapper/indicators.py` measures parcel-level land cover, surface water, conservation adjacency, area and land value, and applies use-code and area eligibility rules.
+- `src/florida_mapper/scoring.py` standardizes indicators, applies configurable weights from `config/indicators.toml`, and writes a composite score with per-indicator contributions. See [SCORING.md](SCORING.md).
+- `src/florida_mapper/preflight.py` checks source reachability, requested fields, per-AOI feature counts and output capacity before a fetch begins.
+- `src/florida_mapper/pipeline.py` runs preflight, fetch, preparation and scoring as one command, stopping at the first stage that cannot supply the next.
+- `app.py` is a viewer, not a fetch orchestrator. Run the pipeline (or the individual commands), then select the local GeoPackages in the app. The viewer does not yet surface the scored columns.
 - No county-boundary dataset is included. Supply one yourself for a county run, or use a bbox for a small test. Raw downloads and generated outputs are ignored by Git.
 
 ## Command-line entry points
@@ -68,8 +71,10 @@ The sidebar accepts a processed parcel-review GeoPackage and an optional fetched
 
 1. Add source freshness checks keyed by source version/update marker and AOI, plus an explicit force-refresh option.
 2. Select/document a county-boundary source and automate county-by-county statewide runs with clear recovery from partial failures.
-3. Split spatial preparation from indicator calculations and add a pipeline module to coordinate stages.
-4. Define land-cover and hydrology indicators, classification crosswalks, missing-data handling, and measurement units.
-5. Document indicator direction and standardization, then implement configurable weights.
+3. ~~Split spatial preparation from indicator calculations and add a pipeline module to coordinate stages.~~ Done: `indicators.py` is separate from `processing.py`, coordinated by `pipeline.py`.
+4. ~~Define land-cover and hydrology indicators, classification crosswalks, missing-data handling, and measurement units.~~ Done for FLUCCS level 1 and FHD areas; a level-2/3 crosswalk and flowline measures remain.
+5. ~~Document indicator direction and standardization, then implement configurable weights.~~ Done: see [SCORING.md](SCORING.md) and `config/indicators.toml`.
 6. Expand the dashboard to explore fetched inputs and scored outputs while keeping analysis calculations outside the UI.
+7. Confirm the default eligibility rules and set an area floor; the defaults in `config/indicators.toml` are a starting point for review.
+8. Validate weight sensitivity, and compare rankings against an external benchmark such as Florida Forever once a candidate set is large enough.
 
