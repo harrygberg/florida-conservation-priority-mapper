@@ -15,8 +15,20 @@ dependencies = [
     "requests>=2.31",
 ]
 
+# The viewer is served by the standard library unless these are installed, so a machine
+# that cannot reach PyPI can still run everything.
+[project.optional-dependencies]
+api = [
+    "fastapi>=0.165.0",
+    "uvicorn[standard]>=0.54.0",
+]
+
 [dependency-groups]
-dev = ["ruff>=0.8", "pytest>=8.0"]
+dev = [
+    "ruff>=0.8",
+    "pytest>=8.0",
+    "httpx>=0.29.0",
+]
 
 [build-system]
 requires = ["hatchling"]
