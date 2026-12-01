@@ -27,6 +27,7 @@ import pandas as pd
 
 from . import indicators as ind
 from .indicators import ELIGIBILITY_COLUMN, apply_eligibility
+from .paths import project_path
 from .scoring import available_specs, load_indicator_config, score_parcels
 
 ELIGIBILITY_HELP = (
@@ -34,7 +35,7 @@ ELIGIBILITY_HELP = (
     "pick an AOI with agricultural, timber or vacant land - a built-up area has none."
 )
 
-DEFAULT_CONFIG = Path("config/indicators.toml")
+DEFAULT_CONFIG = project_path("config", "indicators.toml")
 
 
 def build_indicators(

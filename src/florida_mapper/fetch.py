@@ -10,6 +10,7 @@ from pathlib import Path
 import geopandas as gpd
 
 from .aoi import load_aoi
+from .paths import project_path
 from .sources.conservation import fetch_fnai_flma
 from .sources.hydrography import fetch_fhd_areas
 from .sources.landcover import fetch_landcover
@@ -36,7 +37,7 @@ def fetch_sources(
     region: str,
     sources: Sequence[str],
     parcel_fields: Sequence[str] = PARCEL_FIELDS,
-    output_root: Path = Path("data/raw/fetched"),
+    output_root: Path | None = None,
 ) -> tuple[dict[str, Path], list[tuple[str, str]]]:
     """Fetch each requested source into ``output_root/region``.
 
@@ -44,6 +45,8 @@ def fetch_sources(
     kept. Returns the files written keyed by source name, and a list of (source, message) for
     those that did not complete, so a caller can decide whether to continue.
     """
+    if output_root is None:
+        output_root = project_path("data", "raw", "fetched")
     output_dir = output_root / region
     output_dir.mkdir(parents=True, exist_ok=True)
     outputs: dict[str, Path] = {}
@@ -99,7 +102,7 @@ def main() -> None:
     parser.add_argument(
         "--output-root",
         type=Path,
-        default=Path("data/raw/fetched"),
+        default=project_path("data", "raw", "fetched"),
         help="Root for AOI-specific extracts and source metadata.",
     )
     args = parser.parse_args()
