@@ -32,15 +32,77 @@ The program reads only the parcel ID plus the available `PARCELNO` and `CO_NO` f
 
 ## Explore processed parcels
 
+The viewer is a static page under `viewer/`. The pipeline's last stage exports the scored
+layer to `viewer/data/<region>.geojson`; the page reads that file and does the rest in the
+browser.
+
+```bash
+uv run python -m florida_mapper.server
+```
+
+That serves the viewer and its exports on `http://127.0.0.1:8000/` and opens a browser.
+`--port`, `--region` and `--no-open` are available; `--reload` restarts on edits.
+
+It needs nothing beyond the standard library. FastAPI is an optional extra
+(`uv sync --extra api`) that adds the JSON API below; without it the same command falls
+back to `http.server` and serves the viewer identically. That matters on a machine that
+cannot reach PyPI, and a test covers the fallback.
+
+If even that is awkward, open `viewer/<region>.html` directly -- it carries its own data
+and needs no server.
+
+The server only serves. Scoring happens in the pipeline (which fits the standardised
+values) and in the browser (which re-weights them). A test asserts the server imports
+nothing from the scoring modules, so a third copy of the rules cannot creep in.
+
+| Route | What it returns |
+| --- | --- |
+| `/` | the viewer |
+| `/api/health` | whether the viewer and any exports are present |
+| `/api/regions` | each export, with parcel counts and indicator names |
+| `/api/data/<region>` | that region's GeoJSON |
+
+The exporter also writes `viewer/<region>.html`, a standalone copy with the data inlined.
+Open that file directly when you want the viewer with no server at all.
+
+Weight sliders re-rank the parcels live. That is possible because standardisation is fitted
+when the pipeline runs and does not depend on the weights, so the stored standardised values
+can be re-weighted directly. The page's scoring is a second implementation of the rules in
+`scoring.py`, so `tests/test_viewer.py` runs it under Node against a real pipeline output and
+requires exact agreement -- identical scores and identical class labels.
+
+Clicking a parcel, on the map or in the ranking, opens its decomposition: each indicator's
+contribution, the weight coverage behind it, and the underlying measurements. The theme
+button switches light and dark, and swaps the basemap with it.
+
+MapLibre GL is vendored under `viewer/vendor/` rather than loaded from a CDN, so an
+unreachable CDN cannot break a demo. Map tiles still need a network connection.
+
+### The Streamlit viewer
+
+`app.py` remains as a secondary tool and reads the same processed GeoPackages directly.
+It is plainer than the static viewer: Streamlit renders its own markup, so the page cannot
+be styled past a point.
+
+
+
 Start the local interactive viewer from the project folder:
 
 ```bash
 uv run streamlit run app.py
 ```
 
-Streamlit opens the parcel explorer in your browser. It reads the processed GeoPackage on this computer, lets you filter by parcel ID/number, overlap status, and ID quality, and shows a map, selectable table, parcel details, and filtered CSV download. The map limits and simplifies displayed geometries for responsiveness; this does not change the saved analysis or its measurements. It shows parcel boundaries colored by the overlap flags; it does not draw the conservation-land boundaries themselves. The basemap uses third-party map tiles, but the parcel geometries stay local.
+Streamlit opens the parcel explorer in your browser. It reads the processed GeoPackage on this computer, lets you filter by parcel ID/number, overlap status, and ID quality, and shows a map, selectable table, parcel details, and filtered CSV download. The map limits and simplifies displayed geometries for responsiveness; this does not change the saved analysis or its measurements. The basemap uses third-party map tiles, but the parcel geometries stay local.
 
-The default data path is `data/processed/tampa_parcel_review.gpkg`. You can change the path and layer in the sidebar to browse another processed GeoPackage with the same output fields.
+The sidebar lists the GeoPackages found in `data/processed/`, scored outputs first, and selects the first of them. Choose *Other path…* to enter a path by hand. The viewer does not draw the conservation-land boundaries themselves.
+
+A scored layer adds the weighting panel. Sliders in the sidebar set each indicator's weight and the score, ranking, class counts and map colours update immediately. This does **not** re-run the pipeline: standardisation is fitted when the pipeline runs and does not depend on the weights, so the stored `std_*` columns can be re-weighted directly. `rescore()` mirrors `scoring.py` exactly, and a test asserts that at the configured weights it reproduces a real pipeline output bit for bit, class labels included.
+
+Because the class breaks are percentiles, the high/medium/low counts hold as weights change; the membership is what moves.
+
+The page is one screen: weights on the left, map in the middle, ranking on the right. Clicking a parcel — on the map or in the ranking — opens its score decomposition, showing each indicator's contribution, the weight coverage behind it, and the underlying measurements. A Theme control switches light and dark, and the basemap is chosen separately so a tile source that cannot be reached can be swapped live. CartoDB tiles now require an API key and are not offered.
+
+Parcels that failed the eligibility gate carry no score and are shaded pale so they do not read as low priority. A review layer has no score columns; the weighting panel is simply absent and the viewer behaves as it did before.
 
 ## Run the whole workflow for a region
 
@@ -125,7 +187,7 @@ uv run python -m florida_mapper \
   --output data/processed/counties/hillsborough_parcel_review.gpkg
 ```
 
-The fetching step is implemented for all four sources; the later pipeline still only calculates parcel-to-conservation overlap. It does not yet calculate land-cover or hydrology indicators, normalize indicator values, or apply weights. Use a separate `--region` and output path for each county so completed counties remain available if a later county run needs to be repeated. The Streamlit viewer can display the fetched hydrography GeoPackage when you enter its path in the sidebar; it no longer fetches data itself.
+The fetching step is implemented for all four sources. Use a separate `--region` and output path for each county so completed counties remain available if a later county run needs to be repeated. The Streamlit viewer can display the fetched hydrography GeoPackage when you enter its path in the sidebar; it no longer fetches data itself.
 
 Use `--parcel-columns FIELD1,FIELD2` to keep additional non-sensitive fields required for analysis. Avoid carrying owner names, mailing or site addresses, contact details, or sale records into derived outputs unless the project has a clear need for them. Use a projected CRS with linear units; the program converts calculated areas to square metres.
 
