@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Florida Conservation Priority Mapper</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="vendor/maplibre-gl.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header>
+  <div>
+    <h1 id="region">Loading&hellip;</h1>
+    <p id="summary"></p>
+  </div>
+  <div style="display:flex;align-items:center;gap:22px">
+    <div class="counts">
+      <div><div class="k">High</div><div class="v mono" id="c-high" style="color:var(--hi)">&mdash;</div></div>
+      <div><div class="k">Medium</div><div class="v mono" id="c-med" style="color:var(--md)">&mdash;</div></div>
+      <div><div class="k">Low</div><div class="v mono" id="c-low" style="color:var(--lo)">&mdash;</div></div>
+    </div>
+    <button class="ghost" id="theme" aria-label="Switch colour theme">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+        <circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M19.1 4.9l-1.4 1.4M6.3 17.7l-1.4 1.4"></path>
+      </svg>
+      <span id="theme-label">Light</span>
+    </button>
+  </div>
+</header>
+
+<main>
+  <aside>
+    <div>
+      <h2>Weights</h2>
+      <p class="lede">Drag to re-rank. Standardisation was fitted when the pipeline ran, so re-weighting is arithmetic over stored values &mdash; nothing is refetched.</p>
+    </div>
+    <div id="weights" style="display:flex;flex-direction:column;gap:14px"></div>
+    <button class="ghost" id="reset" style="justify-content:center">Reset to the configured weights</button>
+    <p class="measured" id="measured"></p>
+  </aside>
+
+  <div id="map">
+    <div class="legend">
+      <span><i style="background:var(--hi)"></i>High</span>
+      <span><i style="background:var(--md)"></i>Medium</span>
+      <span><i style="background:var(--lo)"></i>Low</span>
+      <span><i style="background:var(--none)"></i>Failed eligibility</span>
+    </div>
+  </div>
+
+  <aside class="right">
+    <div>
+      <h2>Ranked</h2>
+      <p class="lede">Click a parcel here or on the map.</p>
+    </div>
+    <div class="rank" id="rank"></div>
+    <p class="foot">Scores rank parcels inside this area of interest only. A 0.91 here is not a 0.91 in another county.</p>
+  </aside>
+</main>
+
+<div class="status" id="status">Loading parcel data&hellip;</div>
+
+<script src="vendor/maplibre-gl.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

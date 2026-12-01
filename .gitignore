@@ -14,3 +14,9 @@ data/processed/*
 # Local run metadata can contain machine-specific paths.
 data/manifest.json
 logs/
+
+# Generated viewer data.
+viewer/data/*.geojson
+viewer/expected_scores.json
+viewer/*.html
+!viewer/index.html

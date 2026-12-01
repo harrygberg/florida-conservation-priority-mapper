@@ -1,6 +1,6 @@
 """One command that runs the whole workflow for a region.
 
-Stages: preflight, fetch, prepare, score. Each stage runs only if the one before it produced
+Stages: preflight, fetch, prepare, score, export. Each stage runs only if the one before it produced
 what it needs, so a failure stops with a message naming the stage rather than surfacing later
 as a missing file.
 
@@ -20,6 +20,7 @@ without that flag every run re-queries the services.
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from pathlib import Path
 
@@ -28,13 +29,14 @@ import pyogrio
 from .aoi import load_aoi
 from .fetch import ALL_SOURCES, fetch_sources
 from .indicators import ELIGIBILITY_COLUMN, apply_eligibility
+from .paths import project_path
 from .preflight import report, run_preflight
 from .processing import prepare_parcels
 from .score import build_indicators
 from .scoring import available_specs, load_indicator_config, score_parcels
 from .sources.parcels import FIELD_SETS, PARCEL_FIELDS
 
-DEFAULT_CONFIG = Path("config/indicators.toml")
+DEFAULT_CONFIG = project_path("config", "indicators.toml")
 # Fetch writes these filenames; prepare and score read them back.
 SOURCE_FILES = {
     "parcels": ("parcels.gpkg", "parcels"),
@@ -60,7 +62,7 @@ def run(args: argparse.Namespace) -> int:
     )
     raw_dir = args.output_root / args.region
     processed_dir = args.processed_root
-    total = 4 if not args.skip_preflight else 3
+    total = (4 if not args.skip_preflight else 3) + (0 if args.skip_export else 1)
     step = 0
 
     # ---------------------------------------------------------------- preflight
@@ -202,7 +204,27 @@ def run(args: argparse.Namespace) -> int:
     for label in ("high", "medium", "low"):
         print(f"    {label}: {int((scored['priority_class'] == label).sum()):,}")
 
-    print(f"\nDone. View with: uv run streamlit run app.py  (open {scored_path})")
+    # Stage 5: hand the scored layer to the viewer, so the browser can re-weight it.
+    if not args.skip_export:
+        step += 1
+        _stage(step, total, "Export for the viewer")
+        from .export_viewer import DEFAULT_OUTPUT_DIR, build_payload, load_indicator_metadata
+
+        indicators, breaks = load_indicator_metadata(args.config)
+        payload = build_payload(
+            scored, indicators=indicators, class_breaks=breaks, region=args.region
+        )
+        export_path = args.viewer_data or (DEFAULT_OUTPUT_DIR / f"{args.region}.geojson")
+        export_path.parent.mkdir(parents=True, exist_ok=True)
+        export_path.write_text(json.dumps(payload, separators=(",", ":")), encoding="utf-8")
+        print(f"  {payload['metadata']['parcels']:,} parcels -> {export_path}")
+        print(f"  ({export_path.stat().st_size / 1_048_576:.1f} MB)")
+
+    print("\nDone.")
+    print(f"  scored layer: {scored_path}")
+    if not args.skip_export:
+        print("  viewer: uv run python -m florida_mapper.server")
+        print(f"          opens http://127.0.0.1:8000/?region={args.region}")
     if failures:
         print(f"Note: {len(failures)} source(s) failed to fetch; results use what succeeded.")
     return 0
@@ -226,11 +248,24 @@ def main() -> None:
     parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
     parser.add_argument("--method", choices=("percentile", "minmax", "robust_minmax"))
     parser.add_argument("--min-coverage", type=float, default=0.5)
-    parser.add_argument("--output-root", type=Path, default=Path("data/raw/fetched"))
-    parser.add_argument("--processed-root", type=Path, default=Path("data/processed"))
+    parser.add_argument(
+        "--output-root", type=Path, default=project_path("data", "raw", "fetched")
+    )
+    parser.add_argument(
+        "--processed-root", type=Path, default=project_path("data", "processed")
+    )
     parser.add_argument("--skip-preflight", action="store_true")
     parser.add_argument(
         "--skip-fetch", action="store_true", help="Reuse existing extracts for this region."
+    )
+    parser.add_argument(
+        "--skip-export", action="store_true", help="Do not write the viewer's GeoJSON."
+    )
+    parser.add_argument(
+        "--viewer-data",
+        type=Path,
+        default=None,
+        help="Where to write the viewer's GeoJSON; defaults to viewer/data/<region>.geojson.",
     )
     args = parser.parse_args()
 

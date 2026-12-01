@@ -1,0 +1,215 @@
+"""Export a scored parcel layer as GeoJSON for the static viewer.
+
+The viewer re-weights indicators in the browser. That is only possible because the
+standardised values are computed once, when the pipeline runs, and do not depend on the
+weights -- so they are carried into the export and re-weighted client side. Raw
+measurements travel with each parcel so the viewer can explain a score without a server.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import tomllib
+from pathlib import Path
+from typing import Any
+
+import geopandas as gpd
+import pandas as pd
+
+from .paths import project_path
+from .scoring import SCORE_COLUMN
+
+DEFAULT_CONFIG = project_path("config", "indicators.toml")
+DEFAULT_OUTPUT_DIR = project_path("viewer", "data")
+
+STD_PREFIX = "std_"
+# Kept small on purpose: every property is shipped once per parcel.
+DETAIL_COLUMNS = (
+    "parcel_area_acres",
+    "lc_natural_ratio",
+    "lc_wetland_ratio",
+    "distance_to_protected_m",
+    "protected_overlap_ratio",
+    "land_value_per_acre",
+)
+INDICATOR_LABELS = {
+    "natural_cover": "Natural cover",
+    "wetland": "Wetland",
+    "connectivity": "Near protected land",
+    "size": "Parcel size",
+    "land_cost": "Land cost",
+    "surface_water": "Surface water",
+}
+
+
+def _clean(value: Any) -> Any:
+    """Drop NaN so the GeoJSON carries null rather than a float that will not parse."""
+    if value is None or (isinstance(value, float) and pd.isna(value)):
+        return None
+    if isinstance(value, (pd.Timestamp,)):
+        return str(value)
+    if hasattr(value, "item"):
+        try:
+            value = value.item()
+        except (ValueError, AttributeError):
+            return None
+    if isinstance(value, float) and pd.isna(value):
+        return None
+    return value
+
+
+def load_indicator_metadata(config_path: Path) -> tuple[list[dict], tuple[float, float]]:
+    """Read indicator names, weights and descriptions from the pipeline's own config."""
+    document = tomllib.loads(config_path.read_text(encoding="utf-8"))
+    indicators = [
+        {
+            "name": entry.get("name", ""),
+            "label": INDICATOR_LABELS.get(entry.get("name", ""), entry.get("name", "")),
+            "weight": float(entry.get("weight", 1.0)),
+            "direction": entry.get("direction", "higher"),
+            "description": entry.get("description", ""),
+        }
+        for entry in document.get("indicator", [])
+    ]
+    breaks = document.get("scoring", {}).get("class_breaks", [0.2, 0.5])
+    return indicators, (float(breaks[0]), float(breaks[1]))
+
+
+def build_payload(
+    parcels: gpd.GeoDataFrame,
+    *,
+    indicators: list[dict],
+    class_breaks: tuple[float, float],
+    region: str,
+    simplify_m: float = 4.0,
+    precision: int = 6,
+) -> dict:
+    """Turn a scored layer into the GeoJSON the viewer reads."""
+    available = [c[len(STD_PREFIX) :] for c in parcels.columns if c.startswith(STD_PREFIX)]
+    if not available:
+        raise ValueError(
+            "This layer carries no standardised columns, so the viewer could not "
+            "re-weight it. Export a *_parcel_scored.gpkg, not a review layer."
+        )
+    scorable = [i for i in indicators if i["name"] in available]
+    if not scorable:
+        raise ValueError("No configured indicator matches the layer's standardised columns.")
+
+    working = parcels.copy()
+    if simplify_m > 0:
+        metric = working.to_crs("EPSG:6439")
+        metric["geometry"] = metric.geometry.simplify(simplify_m, preserve_topology=True)
+        working = metric.to_crs("EPSG:4326")
+    else:
+        working = working.to_crs("EPSG:4326")
+
+    features = []
+    for _, row in working.iterrows():
+        if row.geometry is None or row.geometry.is_empty:
+            continue
+        # analysis_row_id is unique within a run; PARCEL_ID is not (the pipeline flags
+        # repeated ones), so identity and label have to be different fields.
+        properties: dict[str, Any] = {
+            "rid": _clean(row.get("analysis_row_id")),
+            "id": _clean(row.get("PARCEL_ID")),
+        }
+        for indicator in scorable:
+            properties[indicator["name"]] = _clean(row.get(f"{STD_PREFIX}{indicator['name']}"))
+        for column in DETAIL_COLUMNS:
+            if column in working.columns:
+                properties[column] = _clean(row.get(column))
+        features.append(
+            {
+                "type": "Feature",
+                "geometry": json.loads(gpd.GeoSeries([row.geometry]).to_json())["features"][0][
+                    "geometry"
+                ],
+                "properties": properties,
+            }
+        )
+
+    minx, miny, maxx, maxy = working.total_bounds
+    scored_rows = int(parcels[SCORE_COLUMN].notna().sum()) if SCORE_COLUMN in parcels else 0
+    return {
+        "type": "FeatureCollection",
+        "metadata": {
+            "region": region,
+            "parcels": len(working),
+            "scorable": scored_rows,
+            "indicators": scorable,
+            "measured_only": [i for i in indicators if i["name"] not in available],
+            "class_breaks": list(class_breaks),
+            "bounds": [round(float(v), precision) for v in (minx, miny, maxx, maxy)],
+        },
+        "features": features,
+    }
+
+
+
+def build_standalone(payload: dict, viewer_dir: Path) -> str:
+    """Inline the data into the page so it opens from disk with no server.
+
+    Browsers block ``fetch`` on ``file://``, which is the one thing that stops the viewer
+    being a file you double-click. Embedding the payload removes that fetch entirely;
+    MapLibre still loads from the sibling ``vendor/`` folder, which a file:// page may do.
+    """
+    page = (viewer_dir / "index.html").read_text(encoding="utf-8")
+    blob = json.dumps(payload, separators=(",", ":"))
+    inlined = (
+        "<script>window.FCPM_DATA="
+        + blob.replace("</", "<\\/")
+        + ";</script>\n<script src=\"app.js\"></script>"
+    )
+    if '<script src="app.js"></script>' not in page:
+        raise ValueError("index.html no longer loads app.js the expected way.")
+    return page.replace('<script src="app.js"></script>', inlined, 1)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--parcels", type=Path, required=True, help="A *_parcel_scored.gpkg")
+    parser.add_argument("--layer", default=None, help="Layer name; defaults to the file stem")
+    parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
+    parser.add_argument("--output", type=Path, default=None)
+    parser.add_argument("--simplify-m", type=float, default=4.0)
+    args = parser.parse_args(argv)
+
+    layer = args.layer or args.parcels.stem
+    region = layer
+    for suffix in ("_parcel_scored", "_parcel_review"):
+        if region.endswith(suffix):
+            region = region[: -len(suffix)]
+            break
+
+    parcels = gpd.read_file(args.parcels, layer=layer)
+    indicators, class_breaks = load_indicator_metadata(args.config)
+    payload = build_payload(
+        parcels,
+        indicators=indicators,
+        class_breaks=class_breaks,
+        region=region,
+        simplify_m=args.simplify_m,
+    )
+
+    output = args.output or (DEFAULT_OUTPUT_DIR / f"{region}.geojson")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(json.dumps(payload, separators=(",", ":")), encoding="utf-8")
+
+    viewer_dir = output.parent.parent if output.parent.name == "data" else project_path("viewer")
+    standalone = viewer_dir / f"{region}.html"
+    standalone.write_text(build_standalone(payload, viewer_dir), encoding="utf-8")
+
+    size_mb = output.stat().st_size / 1_048_576
+    print(f"Wrote {output} ({size_mb:.1f} MB)")
+    print(f"Wrote {standalone} ({standalone.stat().st_size / 1_048_576:.1f} MB) -- open this directly")
+    print(f"  {payload['metadata']['parcels']:,} parcels, {payload['metadata']['scorable']:,} scorable")
+    print(f"  indicators: {', '.join(i['name'] for i in payload['metadata']['indicators'])}")
+    if payload["metadata"]["measured_only"]:
+        names = ", ".join(i["name"] for i in payload["metadata"]["measured_only"])
+        print(f"  measured but not standardised, so not offered as weights: {names}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
