@@ -9,9 +9,6 @@ dependencies = [
     "pyogrio>=0.9",
     "shapely>=2.0",
     "pyproj>=3.6",
-    "streamlit>=1.51",
-    "folium>=0.19",
-    "streamlit-folium>=0.27.4",
     "requests>=2.31",
 ]
 
