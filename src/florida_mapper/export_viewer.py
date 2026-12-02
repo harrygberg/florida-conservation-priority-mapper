@@ -95,6 +95,7 @@ def build_payload(
     region: str,
     method: str | None = None,
     presets: list[dict] | None = None,
+    eligibility_rules: dict[str, Any] | None = None,
     simplify_m: float = 4.0,
     precision: int = 6,
 ) -> dict:
@@ -141,6 +142,8 @@ def build_payload(
             # lack every measurement the current weights use, and must not then read as
             # having failed the gate.
             "el": 1 if eligible.loc[row.name] else 0,
+            "area_ok": 1 if bool(row.get("meets_area_floor", True)) else 0,
+            "habitat_ok": 1 if bool(row.get("meets_habitat_floor", True)) else 0,
         }
         for indicator in scorable:
             properties[indicator["name"]] = _clean(row.get(f"{STD_PREFIX}{indicator['name']}"))
@@ -167,6 +170,12 @@ def build_payload(
             "method": method or _stored(parcels, METHOD_COLUMN),
             "parcels": len(working),
             "eligible": int(eligible.sum()),
+            "excluded_by_area": int(parcels.get("excluded_by_area_requirement", pd.Series(False, index=parcels.index)).fillna(False).astype(bool).sum()),
+            "excluded_by_habitat": int(parcels.get("excluded_by_habitat_requirement", pd.Series(False, index=parcels.index)).fillna(False).astype(bool).sum()),
+            "eligibility_rules": {
+                "min_acres": float((eligibility_rules or {}).get("min_acres", 0.0)),
+                "min_natural_habitat_ratio": float((eligibility_rules or {}).get("min_natural_habitat_ratio", 0.0)),
+            },
             "scorable": scored_rows,
             "indicators": scorable,
             "unavailable": [i for i in indicators if i["name"] not in available],
@@ -246,7 +255,7 @@ def main(argv: list[str] | None = None) -> int:
     preset = args.preset or _stored(parcels, "scoring_preset")
     indicators, class_breaks = load_indicator_metadata(args.config, preset=preset)
     # A layer scored before the method was recorded falls back to the config's own setting.
-    _, options, _ = load_indicator_config(args.config)
+    _, options, eligibility_rules = load_indicator_config(args.config)
     method = _stored(parcels, METHOD_COLUMN) or str(options.get("method", "percentile"))
     payload = build_payload(
         parcels,
@@ -255,6 +264,7 @@ def main(argv: list[str] | None = None) -> int:
         region=region,
         method=method,
         presets=load_weight_presets(args.config),
+        eligibility_rules=eligibility_rules,
         simplify_m=args.simplify_m,
     )
 

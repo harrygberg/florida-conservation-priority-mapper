@@ -243,7 +243,7 @@ def test_shipped_config_loads_and_matches_the_indicator_columns():
     land_cost = next(spec for spec in specs if spec.name == "land_cost")
     assert land_cost.weight == 0.0
     # Eligibility rules ship present but empty, falling back to the documented defaults.
-    assert set(rules) == {"dor_uc_include", "dor_uc_exclude", "min_acres"}
+    assert set(rules) == {"dor_uc_include", "dor_uc_exclude", "min_acres", "min_natural_habitat_ratio"}
 
 
 def test_duplicate_indicator_names_are_rejected(tmp_path):
@@ -343,7 +343,7 @@ def test_shipped_presets_load():
 
     entries = load_weight_presets(project_path("config", "indicators.toml"))
     assert entries[0]["name"] is None
-    assert "expand_and_connect" in [e["name"] for e in entries]
+    assert {"habitat_wetland_focus", "low_assessed_value_connectivity"} == {e["name"] for e in entries[1:]}
     names = set(entries[0]["weights"])
     assert all(set(e["weights"]) == names for e in entries)
 

@@ -48,7 +48,7 @@ about 15 seconds:
 ```bash
 uv run --no-sync python -m florida_mapper.pipeline \
   --bbox -82.26 28.11 -82.19 28.18 --region hillsborough_river --target-crs EPSG:6439 \
-  --skip-fetch --skip-preflight --preset expand_and_connect
+  --skip-fetch --skip-preflight --preset low_assessed_value_connectivity
 ```
 
 That rewrites `data/processed/hillsborough_river_parcel_{review,scored}.gpkg`,
@@ -75,7 +75,7 @@ region name:
 ```bash
 uv run --no-sync python -m florida_mapper.preflight --bbox WEST SOUTH EAST NORTH --parcel-fields scoring
 uv run --no-sync python -m florida_mapper.pipeline --bbox WEST SOUTH EAST NORTH \
-  --region my_area --target-crs EPSG:6439 --preset expand_and_connect
+  --region my_area --target-crs EPSG:6439 --preset low_assessed_value_connectivity
 uv run --no-sync python -m florida_mapper.server --region my_area
 ```
 
@@ -192,7 +192,7 @@ uv run python -m florida_mapper.pipeline \
   --bbox -82.38 28.07 -82.36 28.08 \
   --region tampa_test \
   --target-crs EPSG:6439 \
-  --preset expand_and_connect
+  --preset low_assessed_value_connectivity
 ```
 
 It writes `data/processed/<region>_parcel_review.gpkg`,
@@ -224,8 +224,9 @@ preflight or the fetch stage.
 
 ### Scoring
 
-Indicator definitions and default weights live in `config/indicators.toml`; the named
-`expand_and_connect` preset lives in `config/presets.toml` and is selected with `--preset`.
+Indicator definitions and default weights live in `config/indicators.toml`; the named presets
+`habitat_wetland_focus` and `low_assessed_value_connectivity` live in `config/presets.toml`
+and are selected with `--preset`.
 See
 [docs/SCORING.md](docs/SCORING.md) for the standardisation method, how missing data is handled,
 and what validation does and does not establish.

@@ -14,19 +14,20 @@
 # the weights do. DOR_UC is the statewide 3-character use code and is comparable across all
 # 67 counties; PA_UC is county-defined and must never be used here.
 #
-# Empty lists fall back to the defaults in indicators.py. Set min_acres above zero to add an
-# area floor: small platted lots pass the use-code test but are rarely acquisition targets,
-# and a floor is also what makes coarse regional layers meaningful at parcel level.
+# Empty lists fall back to the defaults in indicators.py. Current screens require at least
+# 5 acres and 10% combined natural cover + wetland before a parcel can be scored.
 dor_uc_include = []
 dor_uc_exclude = []
-min_acres = 0.0
+min_acres = 5.0
+# Require 10% of parcel area in natural cover plus wetland, combined.
+min_natural_habitat_ratio = 0.10
 
 [scoring]
 # "percentile" is the default because Florida parcels cluster hard at 640 acres (whole PLSS
 # sections); min-max on such a column is dominated by a handful of outliers. See docs/SCORING.md.
 method = "percentile"
 # Share of scored parcels labelled high, then high+medium.
-class_breaks = [0.2, 0.5]
+class_breaks = [0.1, 0.3]
 
 # ---------------------------------------------------------------- habitat and ecosystems
 [[indicator]]

@@ -81,7 +81,7 @@ def test_export_builds_a_payload_the_viewer_can_read():
     ]
     assert meta["unavailable"] == []
     assert meta["presets"][0]["name"] is None
-    assert "expand_and_connect" in [p["name"] for p in meta["presets"]]
+    assert {"habitat_wetland_focus", "low_assessed_value_connectivity"} <= {p["name"] for p in meta["presets"]}
 
     # Identity must be unique, which PARCEL_ID is not.
     ids = [f["properties"]["rid"] for f in payload["features"]]

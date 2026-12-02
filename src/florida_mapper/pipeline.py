@@ -169,12 +169,14 @@ def run(args: argparse.Namespace) -> int:
         include=rules.get("dor_uc_include") or None,
         exclude=rules.get("dor_uc_exclude") or None,
         min_acres=float(rules.get("min_acres", 0.0)),
+        min_natural_habitat_ratio=float(rules.get("min_natural_habitat_ratio", 0.0)),
     )
     print(
         f"  eligibility: {counts['total']:,} parcels -> "
         f"{counts['after_protection']:,} not fully protected -> "
         f"{counts['after_use_code']:,} eligible use code -> "
-        f"{counts['eligible']:,} after area floor"
+        f"{counts['after_area_floor']:,} after acreage floor -> "
+        f"{counts['eligible']:,} after habitat floor"
     )
     if counts["eligible"] == 0:
         print(
@@ -240,6 +242,7 @@ def run(args: argparse.Namespace) -> int:
             region=args.region,
             method=method,
             presets=load_weight_presets(args.config),
+            eligibility_rules=rules,
         )
         # The standalone page carries its own copy of the data, so it is rebuilt here too;
         # otherwise a re-run would leave it showing the previous scores.
@@ -279,7 +282,7 @@ def main() -> None:
     parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
     parser.add_argument(
         "--preset",
-        help="Named weight preset from config/presets.toml (for example: expand_and_connect).",
+        help="Named weight preset from config/presets.toml (for example: low_assessed_value_connectivity).",
     )
     parser.add_argument("--method", choices=("percentile", "minmax", "robust_minmax"))
     parser.add_argument("--min-coverage", type=float, default=0.5)

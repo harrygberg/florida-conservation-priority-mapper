@@ -39,7 +39,7 @@ uv run python -m florida_mapper.score \
   --protected data/raw/fetched/<region>/fnai_flma.gpkg \
   --protected-layer fnai_flma \
   --output data/processed/<region>_parcel_scored.gpkg \
-  --preset expand_and_connect
+  --preset low_assessed_value_connectivity
 ```
 
 Every source argument is optional. Indicators whose source is absent are skipped, and indicators
@@ -126,15 +126,19 @@ Level-1 codes are grouped before measuring area shares:
 Wetlands are reported separately and do not contribute to natural cover. This prevents a wetland
 parcel from receiving two signals from the same mapped land-cover area.
 
-## Named preset: Expand and Connect Conservation Lands
+## Named presets
 
-`config/presets.toml` defines the first named weighting preset. Select it in the scoring command
-with `--preset expand_and_connect`. The preset weights connectivity at 2.0, parcel size at 1.5,
-natural cover, wetland, and assessed land cost at 1.0 each, and surface water at 0.0. After
-normalisation, these are approximately 30.8%, 23.1%, 15.4%, 15.4%, 15.4%, and 0% of total weight.
-Land cost uses assessed land value per acre (`LND_VAL` divided by acres), so lower assessed cost
-scores higher; it is not a market sale price. Fetch parcels with `--parcel-fields scoring` (the
-full pipeline default) to request `LND_VAL`.
+`config/presets.toml` currently offers two named alternatives to the default weights:
+
+- `habitat_wetland_focus` emphasizes natural cover and wetland (2.5 each), with connectivity
+  and parcel size at 0.5 each.
+- `low_assessed_value_connectivity` emphasizes lower assessed value per acre (weight 3.0) and
+  proximity to protected land (1.5), with natural cover, wetland, and parcel size at 0.5 each.
+
+Select either with `--preset`. Assessed value per acre uses `LND_VAL` divided by parcel acres;
+it is a rough cost proxy, not a market sale price. The scoring parcel fields include `LND_VAL`.
+The pipeline records the selected preset and standardisation method, and the viewer export
+carries the current presets so users can switch without another pipeline run.
 
 The pipeline records the selected preset and the standardisation method in the scored layer
 (`scoring_preset`, `scoring_method`) and in the viewer export. The export also carries every
@@ -218,12 +222,12 @@ under `[eligibility]`. Eligible by default: `000` vacant residential, `050`-`069
 
 `PA_UC` is county-defined and is never used for this.
 
-`min_acres` adds an area floor, disabled by default. It is worth setting: platted residential
-lots pass the use-code test in volume but are rarely acquisition targets, and an area floor is
-also what makes coarse regional layers meaningful at parcel level.
+`min_acres` sets a 5-acre area floor in the current config. The habitat gate also requires
+10% combined natural cover and wetland. These thresholds screen out very small or mostly
+non-natural parcels before standardisation and ranking.
 
 The funnel is reported at every run - total, not fully protected, eligible use code, past the
-area floor - because eligibility shapes the result more than the weights do and should never
+area and habitat floors - because eligibility shapes the result more than the weights do and should never
 be silent.
 
 **Measured example.** A 2 km test AOI in urban Tampa returned 223 parcels: 147 single family,
@@ -297,15 +301,14 @@ score floor is 0, so a "penalty" indicator pulls a score toward zero but never b
 such as "never surface a parcel more than half developed" belongs in `[eligibility]`, not in
 the weights.
 
-**An area floor mattered less than expected.** 981 of 1,074 eligible parcels were under 5
-acres (median 0.19), yet only 5 of the top 50 ranked parcels were, because `size` is weighted.
-The top 50 were 28 grazing, 9 vacant residential, 8 acreage and 5 timber or cropland. Setting
-`min_acres` would tidy the remainder but the ranking was already sensible without it.
+**Historical note on parcel size.** In a prior run without an area floor, 981 of 1,074 eligible parcels were under 5 acres (median 0.19), yet only 5 of the top 50 ranked parcels were. The current config now applies a 5-acre floor and a 10% combined natural-cover/wetland threshold.
 
-## Observed behaviour, refreshed run
+## Historical scoring observations
 
-Hillsborough River AOI, 2026-12-02, after the wetland change, the 20 km conservation buffer
-(50 conservation features) and with `--preset expand_and_connect`: 1,538 parcels, 1,074
+The following Hillsborough River figures predate the current five-acre and habitat eligibility
+thresholds and use an earlier connectivity-focused weighting. They are retained as historical
+examples, not as current dashboard results. The 2026-12-02 run had a 20 km conservation buffer
+(50 conservation features): 1,538 parcels, 1,074
 eligible and scored, 215 / 322 / 537. Scores run from 0.165 to 0.934; High starts at 0.626
 and Medium at 0.473.
 
@@ -337,7 +340,7 @@ per-indicator method would need a change to `scoring.py`, which today applies on
 every indicator. Revisit the "area floor mattered less than expected" finding above with
 these figures.
 
-**The two weight sets agree at the very top.** Default and Expand and Connect select the same
+**Historical weight comparison.** Default and the earlier connectivity-focused weights selected the same
 25 parcels in a different order (8 of the top 10 shared, 40 of the top 50); 178 of 1,074
 parcels change class between them. Size stays influential even at weight 0, since the largest
 tracts also rank well on land cost and natural cover: with size at 0 the top 25's median is

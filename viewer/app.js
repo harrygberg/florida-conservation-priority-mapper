@@ -384,6 +384,16 @@ function renderCounts() {
   const key = $("#legend-unscored");
   key.hidden = unscored === 0;
   key.title = `${unscored.toLocaleString()} eligible parcels have no measured indicator with weight at these settings`;
+
+  const excluded = $("#legend-excluded");
+  const areaExcluded = Number(state.meta.excluded_by_area || 0);
+  const habitatExcluded = Number(state.meta.excluded_by_habitat || 0);
+  const rules = state.meta.eligibility_rules || {};
+  const minAcres = Number(rules.min_acres || 0);
+  const habitatPct = Math.round(Number(rules.min_natural_habitat_ratio || 0) * 100);
+  excluded.textContent = `Not scored by eligibility: ${areaExcluded.toLocaleString()} below ${minAcres} acres · ` +
+    `${habitatExcluded.toLocaleString()} below ${habitatPct}% natural cover + wetland`;
+  excluded.hidden = areaExcluded + habitatExcluded === 0;
 }
 
 function rankRow(row) {

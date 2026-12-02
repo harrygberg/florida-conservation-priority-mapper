@@ -350,6 +350,7 @@ def apply_eligibility(
     include: Sequence[str] | None = None,
     exclude: Sequence[str] | None = None,
     min_acres: float = 0.0,
+    min_natural_habitat_ratio: float = 0.0,
     base_column: str = "eligible_for_review",
 ) -> tuple[gpd.GeoDataFrame, dict[str, int]]:
     """Narrow the candidate set before scoring, and report what each rule removed.
@@ -357,7 +358,8 @@ def apply_eligibility(
     Eligibility decides what can be ranked at all, so it shapes the output more than the
     weights do. Each rule's effect is counted and returned rather than applied silently.
 
-    Adds ``use_code_eligible``, ``meets_area_floor`` and ``eligible_for_scoring``. When the
+    Adds ``use_code_eligible``, ``meets_area_floor``, ``meets_habitat_floor`` and
+    ``eligible_for_scoring``. Habitat is the combined natural-cover and wetland share. When the
     parcel frame carries no use-code column the use-code rule is skipped rather than failing,
     so a run on the identifier-only fetch still works.
     """
@@ -393,6 +395,28 @@ def apply_eligibility(
         area_ok = pd.Series(True, index=result.index)
     result["meets_area_floor"] = area_ok
 
-    result[ELIGIBILITY_COLUMN] = base & use_ok & area_ok
+    if min_natural_habitat_ratio > 0:
+        required = {"lc_natural_ratio", "lc_wetland_ratio"}
+        missing = required.difference(result.columns)
+        if missing:
+            raise ValueError(
+                "Natural-habitat eligibility needs land-cover ratio columns: "
+                + ", ".join(sorted(missing))
+            )
+        natural = pd.to_numeric(result["lc_natural_ratio"], errors="coerce").fillna(0.0)
+        wetland = pd.to_numeric(result["lc_wetland_ratio"], errors="coerce").fillna(0.0)
+        habitat_ok = (natural + wetland) >= min_natural_habitat_ratio
+    else:
+        habitat_ok = pd.Series(True, index=result.index)
+    result["meets_habitat_floor"] = habitat_ok
+
+    # Sequential exclusions keep area and habitat counts distinct rather than overlapping.
+    result["excluded_by_area_requirement"] = base & use_ok & ~area_ok
+    result["excluded_by_habitat_requirement"] = base & use_ok & area_ok & ~habitat_ok
+    counts["after_area_floor"] = int((base & use_ok & area_ok).sum())
+    counts["after_habitat_floor"] = int((base & use_ok & area_ok & habitat_ok).sum())
+    result[ELIGIBILITY_COLUMN] = base & use_ok & area_ok & habitat_ok
+    counts["excluded_by_area"] = int(result["excluded_by_area_requirement"].sum())
+    counts["excluded_by_habitat"] = int(result["excluded_by_habitat_requirement"].sum())
     counts["eligible"] = int(result[ELIGIBILITY_COLUMN].sum())
     return result, counts

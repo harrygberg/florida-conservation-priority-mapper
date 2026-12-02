@@ -134,7 +134,7 @@ def main() -> None:
     parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
     parser.add_argument(
         "--preset",
-        help="Named weight preset from config/presets.toml (for example: expand_and_connect).",
+        help="Named weight preset from config/presets.toml (for example: low_assessed_value_connectivity).",
     )
     parser.add_argument(
         "--method",
@@ -173,6 +173,7 @@ def main() -> None:
         include=rules.get("dor_uc_include") or None,
         exclude=rules.get("dor_uc_exclude") or None,
         min_acres=float(rules.get("min_acres", 0.0)),
+        min_natural_habitat_ratio=float(rules.get("min_natural_habitat_ratio", 0.0)),
     )
     print(
         f"  eligibility: {counts['total']:,} -> {counts['after_protection']:,} not fully "

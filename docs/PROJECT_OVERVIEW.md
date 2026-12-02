@@ -86,7 +86,7 @@ The viewer displays an export; it does not select or fetch an area of interest i
 
 ## Known issues
 
-Recorded 2026-12-02, at commit `d30334b` (the `expand_and_connect` preset); updated the same day after the demo preparation.
+Recorded 2026-12-02, at commit `d30334b` (the earlier connectivity-focused preset); updated the same day after the demo preparation.
 
 ### Failing tests
 
@@ -97,7 +97,7 @@ The suite now passes: 82 passed, 2 skipped (the two Node tests).
 
 ### Generated outputs on the development machine
 
-~~The Hillsborough River outputs predated `d30334b`.~~ Refreshed on 2026-12-02 with the two commands under "Refresh the data" in the README: 50 conservation features; 1,538 parcels, 1,074 eligible and scored on five weighted indicators with `--preset expand_and_connect` (215 / 322 / 537). Surface water is standardised too, at weight 0. The pipeline's scores equal `score_parcels` at the preset's weights exactly. In a browser, the viewer's scoring matched `score_parcels` for both presets and four custom weight sets: max score difference 0, zero class mismatches, 215 / 322 / 537 each time.
+~~The Hillsborough River outputs predated `d30334b`.~~ Refreshed on 2026-12-02 with the two commands under "Refresh the data" in the README: 50 conservation features; 1,538 parcels, 1,074 eligible and scored on five weighted indicators with `the earlier connectivity-focused preset` (215 / 322 / 537). Surface water is standardised too, at weight 0. The pipeline's scores equal `score_parcels` at the preset's weights exactly. In a browser, the viewer's scoring matched `score_parcels` for both presets and four custom weight sets: max score difference 0, zero class mismatches, 215 / 322 / 537 each time.
 
 ### Open findings from the 2026-12-01 audit (not fixed)
 
@@ -115,11 +115,11 @@ The suite now passes: 82 passed, 2 skipped (the two Node tests).
 
 ### Decisions for the subject-matter lead
 
-- The eligibility use codes and area floor. `min_acres` is 0, and 981 of 1,074 eligible parcels in the test AOI are under 5 acres; 123 of the 215 High parcels are. Because size is standardised by percentile, a quarter-acre lot outranks most of that pool on size (0.57 at 0.2 acres, 0.88 at 0.5, 1.00 at 650), so raising the size weight lifts small lots' scores. Options and figures are in SCORING.md, "Observed behaviour, refreshed run": an area floor, `robust_minmax`, or a log scale for size (the last needs a per-indicator method in `scoring.py`).
+- Current eligibility requires at least 5 acres and 10% combined natural cover and wetland. The latest Plant City run checks these thresholds; more AOIs are needed to validate how broadly they work.
 - `surface_water`: its direction, which FHD layer (5, 6 or 4), and a missing-data rule before it is weighted.
 - Developed parcels outscoring agricultural ones (see SCORING.md); `lc_developed_ratio` with `direction = "lower"` is a candidate.
 - The `land_cost` comment in `config/indicators.toml` says the default parcel fetch does not request `LND_VAL`; the pipeline does, and the preset weights it. The viewer's Default button uses `indicators.toml`'s weights, so it shows land cost at 0.
-- The "Observed behaviour, first real run" figures in SCORING.md predate the wetland change; "Observed behaviour, refreshed run" has the current figures.
-- In the test AOI, Default and Expand and Connect select the same top 25 parcels in a different order (178 parcels change class). Whether the preset should separate more sharply is a weighting question.
+- The historical scoring observations in SCORING.md predate the current wetland, acreage, and habitat eligibility rules.
+- In the test AOI, Default and the earlier connectivity-focused weights selected the same top 25 parcels in a different order (178 parcels change class). Whether the preset should separate more sharply is a weighting question.
 - Everything has been validated on one AOI.
 
