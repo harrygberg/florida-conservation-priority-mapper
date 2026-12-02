@@ -17,7 +17,10 @@ import pytest
 
 REPO = Path(__file__).resolve().parent.parent
 VIEWER = REPO / "viewer"
-SCORED = REPO / "data" / "processed" / "hillsborough_river_parcel_scored.gpkg"
+# The demo region: the AOI the README and the viewer open by default.
+DEMO_REGION = "upper_myakka"
+DEMO_BBOX = ("-82.30", "27.26", "-82.16", "27.39")
+SCORED = REPO / "data" / "processed" / f"{DEMO_REGION}_parcel_scored.gpkg"
 
 needs_output = pytest.mark.skipif(
     not SCORED.is_file(), reason="needs a pipeline run in data/processed"
@@ -180,12 +183,12 @@ def test_geojson_and_standalone_page_are_written_from_one_payload(tmp_path):
     assert _inlined_payload(page) == payload
 
 
-RAW = REPO / "data" / "raw" / "fetched" / "hillsborough_river"
+RAW = REPO / "data" / "raw" / "fetched" / DEMO_REGION
 
 
 @pytest.mark.skipif(
     not (RAW / "parcels.gpkg").is_file() or not (RAW / "fnai_flma.gpkg").is_file(),
-    reason="needs fetched extracts in data/raw/fetched/hillsborough_river",
+    reason=f"needs fetched extracts in data/raw/fetched/{DEMO_REGION}",
 )
 def test_a_pipeline_run_refreshes_the_standalone_page(tmp_path):
     """Regression: only export_viewer wrote <region>.html, so after a pipeline re-run the
@@ -193,12 +196,12 @@ def test_a_pipeline_run_refreshes_the_standalone_page(tmp_path):
     import sys
 
     viewer = _scratch_viewer(tmp_path)
-    geojson = viewer / "data" / "hillsborough_river.geojson"
+    geojson = viewer / "data" / f"{DEMO_REGION}.geojson"
     result = subprocess.run(
         [
             sys.executable, "-m", "florida_mapper.pipeline",
-            "--bbox", "-82.26", "28.11", "-82.19", "28.18",
-            "--region", "hillsborough_river", "--target-crs", "EPSG:6439",
+            "--bbox", *DEMO_BBOX,
+            "--region", DEMO_REGION, "--target-crs", "EPSG:6439",
             "--skip-fetch", "--skip-preflight",
             "--processed-root", str(tmp_path / "processed"),
             "--viewer-data", str(geojson),
@@ -210,7 +213,7 @@ def test_a_pipeline_run_refreshes_the_standalone_page(tmp_path):
     )
     assert result.returncode == 0, result.stdout + result.stderr
 
-    page = viewer / "hillsborough_river.html"
+    page = viewer / f"{DEMO_REGION}.html"
     assert page.is_file(), result.stdout
     assert _inlined_payload(page) == json.loads(geojson.read_text(encoding="utf-8"))
 
@@ -296,7 +299,7 @@ def test_the_standalone_page_boots_and_renders():
     MapLibre is stubbed because it needs WebGL, so this proves the page works, not that
     the map looks right.
     """
-    page = REPO / "viewer" / "hillsborough_river.html"
+    page = REPO / "viewer" / f"{DEMO_REGION}.html"
     if not page.is_file():
         pytest.skip("run the exporter first to build the standalone page")
     result = subprocess.run(

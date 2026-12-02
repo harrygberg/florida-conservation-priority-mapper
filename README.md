@@ -24,8 +24,9 @@ environment that is already installed; every command below works that way.
 Any of these shows the same data. Run them from the repository root.
 
 ```bash
-# A pipeline run writes viewer/<region>.html; open that file directly on macOS:
-open viewer/<region>.html
+# 1. No server: a pipeline run writes viewer/<region>.html; open it directly
+start viewer/upper_myakka.html            # Windows
+open viewer/upper_myakka.html             # macOS
 
 # Or serve all region exports locally (standard library only):
 uv run --no-sync python -m florida_mapper.server --region <region>
@@ -38,6 +39,24 @@ uv run --no-sync python -m florida_mapper.server --region <region>
 The server opens `http://127.0.0.1:8000/?region=<region>`; add `--region <name>` to choose
 which export opens, `--no-open` to skip the browser, `--port` to move it. Map tiles need a
 network connection; everything else, MapLibre included, is local.
+
+### The demo area
+
+The demo region is `upper_myakka`: a box of about 14 km a side in Manatee County, around the
+Myakka River headwaters and beside Myakka River State Park. It is ranch, crop and vacant land
+with wetlands, some subdivisions, and conservation land both inside and nearby, so every
+indicator varies. With the current eligibility rules (5 acres, 10% natural cover plus wetland)
+it has 2,331 parcels, 318 eligible and scored, and 32 / 64 / 222 High / Medium / Low; the
+three weight sets' top 25s share only 10 to 16 parcels. Fetch it once (needs the network and
+a few minutes):
+
+```bash
+uv run --no-sync python -m florida_mapper.pipeline \
+  --bbox -82.30 27.26 -82.16 27.39 --region upper_myakka --target-crs EPSG:6439
+```
+
+The earlier `hillsborough_river` box (`-82.26 28.11 -82.19 28.18`) still works but keeps only
+77 parcels once the 5-acre floor applies, since most of its land is small residential lots.
 
 ### Refresh scores or viewer exports
 
@@ -56,16 +75,33 @@ Add `--preset` only when choosing a named preset; omit it for the Default weight
 without `--skip-fetch` queries the ArcGIS sources again. The FNAI versioned archive is reused
 when its version is already cached, but the AOI-specific extracts are rebuilt.
 
+For the demo area that rewrites `data/processed/upper_myakka_parcel_{review,scored}.gpkg`,
+`viewer/data/upper_myakka.geojson` and `viewer/upper_myakka.html`.
+
+Conservation land is fetched 20 km beyond the AOI so that distances near its edge are real.
+An extract fetched before that change holds only the land inside the AOI; refresh it once
+(needs the network; the statewide FNAI archive is reused from the cache):
+
+```bash
+uv run --no-sync python -m florida_mapper.fetch \
+  --bbox -82.26 28.11 -82.19 28.18 --region hillsborough_river --sources conservation
+```
+
+On the Hillsborough River AOI that raised the conservation features from 3 to 50.
+
 ### Try another area
 
-Pick a box of roughly the same size (0.07 degrees, about 7 km, a side) that contains farm,
-timber, ranch or vacant land -- built-up areas have no eligible parcels -- and give it its own
-region name:
+Pick a box of roughly the same size (0.13-0.14 degrees, about 14 km, a side) that is mostly
+farm, timber, ranch or vacant land -- built-up areas have no eligible parcels, and the 5-acre
+floor removes residential lots -- and give it its own region name. Avoid dense subdivisions:
+the statewide parcel service can time out (HTTP 504) listing their parcels. On 2026-12-02 two
+other boxes scored 165 parcels (Wimauma-Duette, `-82.24 27.58 -82.10 27.71`) and 190 (Green
+Swamp edge, `-82.06 28.20 -81.92 28.33`), and one over Sun City Center timed out.
 
 ```bash
 uv run --no-sync python -m florida_mapper.preflight --bbox WEST SOUTH EAST NORTH --parcel-fields scoring
 uv run --no-sync python -m florida_mapper.pipeline --bbox WEST SOUTH EAST NORTH \
-  --region my_area --target-crs EPSG:6439 --preset low_assessed_value_connectivity
+  --region my_area --target-crs EPSG:6439
 uv run --no-sync python -m florida_mapper.server --region my_area
 ```
 

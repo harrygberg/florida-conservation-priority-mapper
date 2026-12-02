@@ -20,6 +20,62 @@ The pipeline fetches sources, prepares parcels, measures indicators, applies eli
 
 Because standardisation is AOI-relative, the same raw parcel can receive a different standardised value in another AOI. Scores should not be compared across AOIs as statewide rankings. A common Florida-wide reference scale has been discussed but is not implemented.
 
+```bash
+uv run python -m florida_mapper.score \
+  --parcels data/processed/<region>_parcel_review.gpkg \
+  --landcover data/raw/fetched/<region>/statewide_landcover.gpkg \
+  --hydrography data/raw/fetched/<region>/fhd_24k_areas.gpkg \
+  --protected data/raw/fetched/<region>/fnai_flma.gpkg \
+  --protected-layer fnai_flma \
+  --output data/processed/<region>_parcel_scored.gpkg \
+  --preset low_assessed_value_connectivity
+```
+
+Every source argument is optional. Indicators whose source is absent are skipped, and indicators
+whose column holds no values are dropped with a message, so a partial run still produces a score
+from what could be measured.
+
+### Where weights can change, and where they cannot
+
+Standardisation is fitted once, when the pipeline runs. It depends on the parcels present in the
+area of interest and on each indicator's direction -- not on the weights. Weights enter only at
+the final aggregation step.
+
+That split is what lets the browser viewer move weights live. The pipeline writes the
+standardised values into the output as `std_<indicator>` columns -- for every indicator that
+has values, including those at weight 0 in the run, so any preset can be applied later -- the
+export carries them, and the viewer recomputes
+
+```
+score = Σ(wᵢ · std_i) / Σwᵢ
+```
+
+with the weights set on screen. Nothing is refetched and nothing is re-standardised, so the
+result is identical to running the pipeline at those weights.
+
+An indicator at weight 0 contributes nothing: it is left out of both sums, its contribution
+column is 0, and it does not count toward `indicators_scored`. So the pipeline's scores are
+exactly those of `score_parcels` given only the weighted indicators.
+
+Because that is a second implementation of the rules in `scoring.py`, it is tested rather than
+assumed: `tests/test_viewer.py` runs the viewer's own JavaScript under Node, at every preset's
+weights, against `score_parcels` at the same weights and requires exact agreement -- identical
+scores and identical class labels. Node is not installed on the development machine, so on
+2026-12-02 the same comparison was run in a browser, after `f4a091c`'s eligibility and preset
+changes, against the Upper Myakka export: Default, both named presets and four custom weight
+sets each gave 318 scored, a maximum score difference of 0, zero class mismatches and
+32 / 64 / 222.
+
+Two consequences worth stating plainly:
+
+- **Class sizes hold as weights change; membership moves.** The breaks are percentiles, so the
+  high/medium/low counts stay fixed while which parcels occupy them churns.
+- **Weights set in the viewer are a view-level override.** The file on disk is unchanged and
+  `config/indicators.toml` still holds the configured defaults.
+
+Changing an area of interest, an indicator's definition or its direction changes the
+standardisation itself, so those require a pipeline run.
+
 The viewer’s High/Medium/Low groups use the configured class breaks. Current breaks are `[0.10, 0.30]`: the top 10% of scored parcels are High, the next 20% Medium, and the remaining 70% Low. Counts stay near those proportions when weights change; which parcels belong to each class can change.
 
 ## Indicators

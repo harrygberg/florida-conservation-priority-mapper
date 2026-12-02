@@ -64,6 +64,37 @@ uv run --no-sync python -m florida_mapper.server --region my_area
 
 A standalone `viewer/my_area.html` is also written by the pipeline and can be opened directly. Raw downloads and generated outputs are ignored by Git, so a fresh clone does not include another machine's AOI data or viewer exports.
 
+The viewer displays an export; it does not select or fetch an area of interest itself.
+
+## Known issues and open findings
+
+Carried forward from the 2026-12-01 audit and the 2026-12-02 demo preparation. Kept
+deliberately: these are the caveats a reader needs before trusting a score.
+
+- **Surface water has no coverage column.** A parcel that no FHD feature reaches records 0,
+  which reads as a measured "no water" rather than "not measured". Every preset weights it 0,
+  but the viewer offers it as a slider, so the caveat applies if a user turns it on.
+- **`score_weight_coverage` counts only the indicators that survived the run.** An indicator
+  dropped whole -- connectivity, say, when no conservation land lies within 20 km -- still
+  leaves every parcel at 100% coverage.
+- **A failed fetch leaves the previous extract in place**, and the pipeline then uses it.
+- **Preflight approximates.** It estimates requests at `maxRecordCount` though the fetch
+  batches at 500, and counts features by envelope (1,654 counted, 1,538 kept; the extra 116
+  lie 0.7-84 m outside the AOI).
+- **Two implementations of the scoring rules exist** -- `scoring.py` and the viewer's
+  `app.js`. They are held together by tests that require exact agreement, not by construction.
+  Those tests need Node and skip without it.
+
+### Decisions for the subject-matter lead
+
+- Eligibility currently requires at least 5 acres and 10% combined natural cover and wetland.
+  Validated on four AOIs; checked against local knowledge on none.
+- `surface_water`: its direction, which FHD layer (5, 6 or 4), and a missing-data rule before
+  it is weighted. `MapServer/5` returns 1 feature in the test AOI where layer 6 returns 377.
+- Developed parcels can outscore agricultural ones; `lc_developed_ratio` with
+  `direction = "lower"` is a candidate penalty.
+- `natural_cover` and `wetland` overlap, so two weights partly measure the same ground.
+
 ## limitations
 
 Parcel boundaries, conservation status, and environmental layers may have different dates, scales, and definitions. The overlap workflow flags parcels for review; it does not infer ownership, acquisition feasibility, or landowner willingness. Partial overlaps are retained for review. Confirm conservation status, parcel identifiers, and eligibility rules before using the results for any decision. Project serves as an preliminary prototype to guide parcel acquistion analysis. The pipeline was not completed to be performed on a statewide scale.

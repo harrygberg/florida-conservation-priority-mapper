@@ -548,7 +548,7 @@ function setTheme(next) {
 
 async function boot() {
   const params = new URLSearchParams(location.search);
-  const region = params.get("region") || "hillsborough_river";
+  const region = params.get("region") || "upper_myakka";
   let payload;
   try {
     // A standalone build inlines the data, so the page works from file:// with no
