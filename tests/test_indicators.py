@@ -77,9 +77,10 @@ def test_partial_coverage_is_used_when_the_threshold_allows_it(tmp_path):
     path = write(cover, tmp_path / "lc.gpkg", "landcover")
 
     result = add_landcover_indicators(parcels_frame(), path, layer="landcover", min_coverage=0.25)
-    # Wetlands count as natural as well as being reported separately.
+    # Wetland is its own indicator and no longer counts as natural cover, so a parcel that is
+    # partly wetland and otherwise unmapped has no natural cover at all.
     assert result.loc[1, "lc_wetland_ratio"] == pytest.approx(0.3)
-    assert result.loc[1, "lc_natural_ratio"] == pytest.approx(0.3)
+    assert result.loc[1, "lc_natural_ratio"] == pytest.approx(0.0)
 
 
 def test_uncovered_parcel_is_nan_rather_than_zero(tmp_path):
