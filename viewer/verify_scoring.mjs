@@ -1,5 +1,7 @@
 /* Checks the viewer's scoring against the pipeline's own output.
- * Usage: node verify_scoring.mjs <geojson> <expected.json>
+ * Usage: node verify_scoring.mjs <geojson> <expected.json> [weights.json]
+ * Without weights.json the export's own run weights are used; with it, those weights
+ * (one preset's, say) are applied, exactly as the page's preset buttons do.
  */
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -7,13 +9,16 @@ import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
 const mod = require("./app.js");
 
-const [, , geojsonPath, expectedPath] = process.argv;
+const [, , geojsonPath, expectedPath, weightsPath] = process.argv;
 const data = JSON.parse(readFileSync(geojsonPath, "utf8"));
 const expected = JSON.parse(readFileSync(expectedPath, "utf8"));
 
 mod.state.data = data;
 mod.state.meta = data.metadata;
-for (const i of data.metadata.indicators) mod.state.weights[i.name] = i.weight;
+const chosen = weightsPath ? JSON.parse(readFileSync(weightsPath, "utf8")) : null;
+for (const i of data.metadata.indicators) {
+  mod.state.weights[i.name] = chosen ? (chosen[i.name] ?? 0) : i.weight;
+}
 mod.scoreAll();
 
 let worstScore = 0;

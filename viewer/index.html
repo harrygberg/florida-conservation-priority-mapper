@@ -35,11 +35,16 @@
 <main>
   <aside>
     <div>
-      <h2>Weights</h2>
+      <h2>Preset</h2>
+      <div class="presets" id="presets" role="group" aria-label="Weight preset"></div>
+      <p class="preset-note" id="preset-note" aria-live="polite"></p>
+    </div>
+    <div>
+      <h2>Weights <span class="custom-tag" id="custom-tag" hidden>Custom</span></h2>
       <p class="lede">Drag to re-rank. Standardisation was fitted when the pipeline ran, so re-weighting is arithmetic over stored values &mdash; nothing is refetched.</p>
     </div>
     <div id="weights" style="display:flex;flex-direction:column;gap:14px"></div>
-    <button class="ghost" id="reset" style="justify-content:center">Reset to the selected preset</button>
+    <button class="ghost" id="reset" style="justify-content:center" hidden>Reset</button>
     <p class="measured" id="measured"></p>
   </aside>
 
@@ -48,14 +53,26 @@
       <span><i style="background:var(--hi)"></i>High</span>
       <span><i style="background:var(--md)"></i>Medium</span>
       <span><i style="background:var(--lo)"></i>Low</span>
+      <span id="legend-unscored" hidden><i class="hollow"></i>Not scored at these weights</span>
       <span><i style="background:var(--none)"></i>Failed eligibility</span>
     </div>
   </div>
 
   <aside class="right">
+    <section class="selected" id="selected" aria-label="Selected parcel" hidden>
+      <div class="sel-top">
+        <div>
+          <div class="k">Selected parcel</div>
+          <div class="sel-id mono" id="sel-id"></div>
+        </div>
+        <button class="ghost clear" id="clear" type="button" aria-label="Clear the selection (Esc)">Clear &times;</button>
+      </div>
+      <div class="sel-head" id="sel-head"></div>
+      <div class="detail" id="sel-body"></div>
+    </section>
     <div>
-      <h2>Ranked</h2>
-      <p class="lede">Click a parcel here or on the map.</p>
+      <h2>Top 25</h2>
+      <p class="lede" id="rank-lede">Click a parcel here or on the map.</p>
     </div>
     <div class="rank" id="rank"></div>
     <p class="foot">Scores rank parcels inside this area of interest only. A 0.91 here is not a 0.91 in another county.</p>

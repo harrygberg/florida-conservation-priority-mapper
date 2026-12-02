@@ -16,6 +16,10 @@ class FakeMap {
   getSource() { return { setData() {}, setTiles() {} }; }
   setPaintProperty() {}
   getCanvas() { return { style: {} }; }
+  getContainer() { return { clientWidth: 800, clientHeight: 600 }; }
+  getZoom() { return 12; }
+  fitBounds(b) { calls.fitBounds = b; }
+  queryRenderedFeatures() { return []; }
   on(ev, a, b) { calls.on.push(ev); if (ev === "load") (b || a)(); }
 }
 const dom = new JSDOM(html, {
@@ -45,6 +49,7 @@ console.log("region heading :", d.querySelector("#region").textContent);
 console.log("summary        :", d.querySelector("#summary").textContent.slice(0, 90));
 console.log("weight sliders :", sliders.length, [...sliders].map((s) => s.id).join(","));
 console.log("ranked rows    :", rows.length);
+console.log("preset buttons :", d.querySelectorAll("#presets .preset").length);
 console.log("counts         :", ["c-high","c-med","c-low"].map((i)=>d.querySelector("#"+i).textContent).join(" / "));
 console.log("status removed :", d.querySelector("#status") === null);
 console.log("map layers     :", calls.addLayer.join(","), "| source:", calls.addSource.join(","));
@@ -57,8 +62,28 @@ natural.dispatchEvent(new window.Event("input"));
 await new Promise((r) => setTimeout(r, 200));
 const after = d.querySelectorAll("#rank .row")[0].textContent.replace(/\s+/g," ").trim();
 console.log("after x3 top   :", after);
+const custom = !d.querySelector("#custom-tag").hidden && !d.querySelector("#reset").hidden;
+console.log("marked custom  :", custom, "|", d.querySelector("#reset").textContent);
 
-const ok = rows.length >= 10 && sliders.length === 4 && d.querySelector("#status") === null
-  && calls.addLayer.includes("parcel-fill");
+// Each preset button sets the weights back to that preset.
+const presetButtons = [...d.querySelectorAll("#presets .preset")];
+for (const btn of presetButtons) {
+  btn.click();
+  console.log("preset         :", btn.textContent, "| custom:", !d.querySelector("#custom-tag").hidden);
+}
+
+// Select the fifth row: pinned panel, highlighted row, map asked to fit it.
+d.querySelectorAll("#rank .row")[4].click();
+const panelShown = !d.querySelector("#selected").hidden;
+console.log("selected panel :", panelShown ? "shown" : "hidden",
+  "|", d.querySelector("#selected").textContent.replace(/\s+/g, " ").trim().slice(0, 70));
+console.log("highlighted row:", d.querySelector("#rank .row.on .n")?.textContent, "| fitBounds:", Boolean(calls.fitBounds));
+d.querySelector("#clear").click();
+const cleared = d.querySelector("#selected").hidden;
+console.log("after clear    :", cleared ? "hidden" : "shown");
+
+const ok = rows.length === 25 && sliders.length === window.FCPM_DATA.metadata.indicators.length
+  && d.querySelector("#status") === null && calls.addLayer.includes("parcel-fill")
+  && custom && panelShown && cleared && Boolean(calls.fitBounds);
 console.log(ok ? "PAGE RENDERS" : "PAGE BROKEN");
 process.exit(ok ? 0 : 1);
