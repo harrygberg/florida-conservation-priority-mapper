@@ -21,6 +21,10 @@ const BASEMAPS = {
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
   },
 };
+// Esri's dark canvas has no tiles past zoom 16 and draws "Map data not yet available" there.
+// Capping the source makes MapLibre stretch zoom-16 tiles instead, for both basemaps, since
+// a theme switch swaps the tiles but keeps the source.
+const BASEMAP_MAX_ZOOM = 16;
 
 const TOP_N = 25;
 const METHOD_LABELS = { percentile: "percentile", minmax: "min-max", robust_minmax: "robust min-max" };
@@ -184,7 +188,12 @@ function buildMap() {
     container: "map",
     style: {
       version: 8,
-      sources: { base: { type: "raster", tiles: [base.tiles], tileSize: 256, attribution: base.attribution } },
+      sources: {
+        base: {
+          type: "raster", tiles: [base.tiles], tileSize: 256, maxzoom: BASEMAP_MAX_ZOOM,
+          attribution: base.attribution,
+        },
+      },
       layers: [{ id: "base", type: "raster", source: "base" }],
     },
     bounds: [[state.meta.bounds[0], state.meta.bounds[1]], [state.meta.bounds[2], state.meta.bounds[3]]],
@@ -271,7 +280,7 @@ function flyTo(rid) {
   // Padding keeps the neighbours in view; the zoom cap stops a small lot filling the map.
   map.fitBounds(boundsOf(feature.geometry), {
     padding: Math.min(160, Math.round(Math.min(box.clientWidth, box.clientHeight) / 4)),
-    maxZoom: 17,
+    maxZoom: BASEMAP_MAX_ZOOM,
     duration: still ? 0 : 700,
   });
 }
