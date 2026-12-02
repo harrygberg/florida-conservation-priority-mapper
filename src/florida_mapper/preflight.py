@@ -2,9 +2,10 @@
 
 Every check here costs one small HTTP request or a local filesystem call. The expensive part
 of a fetch is paging thousands of features; by then a missing service, a renamed field or an
-AOI whose surrounding connectivity area has no conservation land can still be analyzed. Each check reports
-which source failed and what to do about it, rather than surfacing as a traceback part-way
-through.
+AOI with no parcels has already wasted the run. (An AOI with no conservation land within its
+20 km search area is not a failure: it is analysed without a connectivity measurement.) Each
+check reports which source failed and what to do about it, rather than surfacing as a
+traceback part-way through.
 
 Three statuses:
 
@@ -21,6 +22,7 @@ Three statuses:
 from __future__ import annotations
 
 import argparse
+import re
 import shutil
 import sys
 from collections.abc import Sequence
@@ -42,6 +44,16 @@ REQUEST_TIMEOUT = 30
 MAX_ERROR_CHARS = 140
 # The FNAI statewide archive is tens of megabytes and expands when extracted.
 FNAI_REQUIRED_MB = 500
+# requests renders a failure as nested constructors, e.g.
+#   HTTPSConnectionPool(host='h', port=443): Max retries exceeded with url: /x (Caused by
+#   ProxyError('Unable to connect to proxy', OSError('Tunnel connection failed: 403 ...')))
+# Each constructor's first argument is its message; the last one is the innermost cause.
+_CONSTRUCTOR_MESSAGE = re.compile(
+    r"""[A-Za-z_][\w.]*\(\s*(?:'((?:[^'\\]|\\.)*)'|"((?:[^"\\]|\\.)*)")"""
+)
+# urllib3 prefixes that message with the connection it failed on; the hostname it names is
+# repeated in the message itself ("Failed to resolve 'h'"), so the prefix is noise.
+_CONNECTION_PREFIX = re.compile(r"^(?:<[^>]*>|[\w.]+\([^)]*\)):\s*")
 # Above this many pages a fetch is slow enough that the user should know before starting.
 PAGE_WARN_THRESHOLD = 50
 
@@ -88,11 +100,20 @@ def _brief(error: Exception | str) -> str:
     else:
         text = " ".join(str(error).split())
         # Do not select quoted text blindly: requests quotes hostnames, hiding the cause.
-        if "Caused by:" in text:
-            text = text.rsplit("Caused by:", 1)[-1].strip(" )")
+        if "Caused by" in text:
+            text = _innermost_cause(text)
         elif "ArcGIS request failed after retries:" in text:
             text = text.split("ArcGIS request failed after retries:", 1)[-1].strip()
     return text if len(text) <= MAX_ERROR_CHARS else text[: MAX_ERROR_CHARS - 1] + "\u2026"
+
+
+def _innermost_cause(text: str) -> str:
+    """The innermost message after requests' ``Caused by``, without its connection prefix."""
+    cause = re.split(r"Caused by:?", text)[-1]
+    messages = [single or double for single, double in _CONSTRUCTOR_MESSAGE.findall(cause)]
+    if messages:
+        return _CONNECTION_PREFIX.sub("", messages[-1]).strip()
+    return cause.strip(" :)")
 
 
 def _get_json(url: str, params: dict[str, object]) -> dict:

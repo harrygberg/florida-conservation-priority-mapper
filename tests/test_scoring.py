@@ -276,6 +276,33 @@ def test_brief_extracts_the_innermost_cause():
     assert _brief(nested) == "Tunnel connection failed: 403 host is not on the allow list"
 
 
+def test_brief_does_not_stop_at_a_quoted_hostname():
+    """requests quotes the hostname inside the cause; the reason around it must survive."""
+    from florida_mapper.preflight import _brief
+
+    nested = (
+        "ArcGIS request failed after retries: HTTPSConnectionPool(host='example.invalid', "
+        "port=443): Max retries exceeded with url: /q (Caused by NameResolutionError("
+        "\"HTTPSConnection(host='example.invalid', port=443): Failed to resolve "
+        "'example.invalid' ([Errno 11001] getaddrinfo failed)\"))"
+    )
+    assert _brief(nested) == (
+        "Failed to resolve 'example.invalid' ([Errno 11001] getaddrinfo failed)"
+    )
+
+
+def test_brief_reports_an_arcgis_error_body():
+    import requests
+
+    from florida_mapper.preflight import _brief
+
+    response = requests.Response()
+    response.status_code = 400
+    response.reason = "Bad Request"
+    response._content = b'{"error": {"message": "Invalid query", "details": ["bad where"]}}'
+    assert _brief(requests.HTTPError(response=response)) == "HTTP 400: Invalid query (bad where)"
+
+
 def test_brief_truncates_and_collapses_whitespace():
     from florida_mapper.preflight import MAX_ERROR_CHARS, _brief
 
