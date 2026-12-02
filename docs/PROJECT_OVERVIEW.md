@@ -30,7 +30,6 @@ ArcGIS layers are queried using the AOI envelope; returned features are then fil
 - `src/florida_mapper/export_viewer.py` writes the viewer's GeoJSON, plus a standalone `viewer/<region>.html` with the data inlined for use without a server. Parcel identity in the export is `analysis_row_id`, which is unique within a run; `PARCEL_ID` is not, and is carried only as a label.
 - `src/florida_mapper/server.py` serves `viewer/` on `127.0.0.1:8000`. FastAPI is an optional extra that adds a small JSON API; without it the same command falls back to `http.server`. The server does not score, and a test asserts it imports nothing from the scoring modules.
 - `viewer/` is the frontend: hand-written `index.html`, `style.css` and `app.js`, with MapLibre GL vendored under `viewer/vendor/` so an unreachable CDN cannot break it. It re-weights indicators in the browser and is indicator-agnostic, building its panels from whatever `std_*` columns the export carries.
-- `app.py` is a secondary Streamlit viewer reading the processed GeoPackages directly. It duplicates the browser viewer's re-weighting in Python via `rescore()`. Streamlit renders its own markup, so the page cannot be styled past a point; `viewer/` is the frontend that is maintained.
 - No county-boundary dataset is included. Supply one yourself for a county run, or use a bbox for a small test. Raw downloads and generated outputs are ignored by Git.
 
 ## Command-line entry points
@@ -82,7 +81,6 @@ The viewer displays an export; it does not select or fetch an area of interest i
 4. ~~Define land-cover and hydrology indicators, classification crosswalks, missing-data handling, and measurement units.~~ Done for FLUCCS level 1 and FHD areas; a level-2/3 crosswalk and flowline measures remain.
 5. ~~Document indicator direction and standardization, then implement configurable weights.~~ Done: see [SCORING.md](SCORING.md) and `config/indicators.toml`.
 6. ~~Expand the dashboard to explore fetched inputs and scored outputs while keeping analysis calculations outside the UI.~~ Done: the browser viewer shows priority scores, classes and per-indicator contributions, and re-weights live. Standardisation stays in the pipeline.
-9. Remove the Streamlit viewer (`app.py`) and its dependencies; `viewer/` supersedes it.
 7. Confirm the default eligibility rules and set an area floor; the defaults in `config/indicators.toml` are a starting point for review.
 8. Validate weight sensitivity, and compare rankings against an external benchmark such as Florida Forever once a candidate set is large enough.
 

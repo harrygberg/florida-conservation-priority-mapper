@@ -71,38 +71,16 @@ can be re-weighted directly. The page's scoring is a second implementation of th
 `scoring.py`, so `tests/test_viewer.py` runs it under Node against a real pipeline output and
 requires exact agreement -- identical scores and identical class labels.
 
+Because the class breaks are percentiles, the high/medium/low counts hold as weights change;
+the membership is what moves. Parcels that failed the eligibility gate carry no score and are
+shaded pale under "Failed eligibility" in the legend, so they do not read as low priority.
+
 Clicking a parcel, on the map or in the ranking, opens its decomposition: each indicator's
 contribution, the weight coverage behind it, and the underlying measurements. The theme
 button switches light and dark, and swaps the basemap with it.
 
 MapLibre GL is vendored under `viewer/vendor/` rather than loaded from a CDN, so an
 unreachable CDN cannot break a demo. Map tiles still need a network connection.
-
-### The Streamlit viewer
-
-`app.py` remains as a secondary tool and reads the same processed GeoPackages directly.
-It is plainer than the static viewer: Streamlit renders its own markup, so the page cannot
-be styled past a point.
-
-
-
-Start the local interactive viewer from the project folder:
-
-```bash
-uv run streamlit run app.py
-```
-
-Streamlit opens the parcel explorer in your browser. It reads the processed GeoPackage on this computer, lets you filter by parcel ID/number, overlap status, and ID quality, and shows a map, selectable table, parcel details, and filtered CSV download. The map limits and simplifies displayed geometries for responsiveness; this does not change the saved analysis or its measurements. The basemap uses third-party map tiles, but the parcel geometries stay local.
-
-The sidebar lists the GeoPackages found in `data/processed/`, scored outputs first, and selects the first of them. Choose *Other path…* to enter a path by hand. The viewer does not draw the conservation-land boundaries themselves.
-
-A scored layer adds the weighting panel. Sliders in the sidebar set each indicator's weight and the score, ranking, class counts and map colours update immediately. This does **not** re-run the pipeline: standardisation is fitted when the pipeline runs and does not depend on the weights, so the stored `std_*` columns can be re-weighted directly. `rescore()` mirrors `scoring.py` exactly, and a test asserts that at the configured weights it reproduces a real pipeline output bit for bit, class labels included.
-
-Because the class breaks are percentiles, the high/medium/low counts hold as weights change; the membership is what moves.
-
-The page is one screen: weights on the left, map in the middle, ranking on the right. Clicking a parcel — on the map or in the ranking — opens its score decomposition, showing each indicator's contribution, the weight coverage behind it, and the underlying measurements. A Theme control switches light and dark, and the basemap is chosen separately so a tile source that cannot be reached can be swapped live. CartoDB tiles now require an API key and are not offered.
-
-Parcels that failed the eligibility gate carry no score and are shaded pale so they do not read as low priority. A review layer has no score columns; the weighting panel is simply absent and the viewer behaves as it did before.
 
 ## Run the whole workflow for a region
 
