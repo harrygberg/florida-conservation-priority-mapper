@@ -187,7 +187,7 @@ uv run python -m florida_mapper \
   --output data/processed/counties/hillsborough_parcel_review.gpkg
 ```
 
-The fetching step is implemented for all four sources. Use a separate `--region` and output path for each county so completed counties remain available if a later county run needs to be repeated. The Streamlit viewer can display the fetched hydrography GeoPackage when you enter its path in the sidebar; it no longer fetches data itself.
+The fetching step is implemented for all four sources. Use a separate `--region` and output path for each county so completed counties remain available if a later county run needs to be repeated. Viewers display what the pipeline has already written; they do not fetch data themselves.
 
 Use `--parcel-columns FIELD1,FIELD2` to keep additional non-sensitive fields required for analysis. Avoid carrying owner names, mailing or site addresses, contact details, or sale records into derived outputs unless the project has a clear need for them. Use a projected CRS with linear units; the program converts calculated areas to square metres.
 

@@ -45,6 +45,39 @@ Every source argument is optional. Indicators whose source is absent are skipped
 whose column holds no values are dropped with a message, so a partial run still produces a score
 from what could be measured.
 
+### Where weights can change, and where they cannot
+
+Standardisation is fitted once, when the pipeline runs. It depends on the parcels present in the
+area of interest and on each indicator's direction -- not on the weights. Weights enter only at
+the final aggregation step.
+
+That split is what lets the browser viewer move weights live. The pipeline writes the
+standardised values into the output as `std_<indicator>` columns, the export carries them, and
+the viewer recomputes
+
+```
+score = Σ(wᵢ · std_i) / Σwᵢ
+```
+
+with the weights set on screen. Nothing is refetched and nothing is re-standardised, so the
+result is identical to running the pipeline at those weights.
+
+Because that is a second implementation of the rules in `scoring.py`, it is tested rather than
+assumed: `tests/test_viewer.py` runs the viewer's own JavaScript under Node against a real
+pipeline output and requires exact agreement -- identical scores and identical class labels. The
+current result on the Hillsborough River AOI is 1,074 scored, a maximum score difference of
+`0.000e+0`, and zero class mismatches.
+
+Two consequences worth stating plainly:
+
+- **Class sizes hold as weights change; membership moves.** The breaks are percentiles, so the
+  high/medium/low counts stay fixed while which parcels occupy them churns.
+- **Weights set in the viewer are a view-level override.** The file on disk is unchanged and
+  `config/indicators.toml` still holds the configured defaults.
+
+Changing an area of interest, an indicator's definition or its direction changes the
+standardisation itself, so those require a pipeline run.
+
 ## Indicators
 
 | Indicator | Column | Direction | Source |

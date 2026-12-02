@@ -10,7 +10,7 @@ The Florida Conservation Priority Mapper is a screening workflow for exploring p
 2. **Fetch source layers.** Query statewide parcels, DEP land cover, DEP hydrography, and FNAI managed conservation lands for that AOI.
 3. **Prepare and analyze.** The current processing step repairs geometries, reprojects data, and measures parcel overlap with conservation lands.
 4. **Develop indicators and scores.** Measure parcel-level environmental characteristics, make indicators comparable, and combine them using documented weights. The indicator set and its weights are still under review.
-5. **Explore results.** Streamlit displays a processed parcel GeoPackage — review or scored — and can display a fetched FHD hydrography GeoPackage.
+5. **Explore results.** The pipeline exports the scored layer to `viewer/data/<region>.geojson`, and a static browser viewer displays it. Weights can be moved on screen; see [SCORING.md](SCORING.md) for why that does not need a pipeline run.
 
 ArcGIS layers are queried using the AOI envelope; returned features are then filtered locally against the exact AOI. Complete features that intersect the AOI are retained, not clipped at its boundary. Fetch outputs use EPSG:4326 for interchange; analysis should use an appropriate projected CRS.
 
@@ -26,9 +26,11 @@ ArcGIS layers are queried using the AOI envelope; returned features are then fil
 - `src/florida_mapper/indicators.py` measures parcel-level land cover, surface water, conservation adjacency, area and land value, and applies use-code and area eligibility rules.
 - `src/florida_mapper/scoring.py` standardizes indicators, applies configurable weights from `config/indicators.toml`, and writes a composite score with per-indicator contributions. See [SCORING.md](SCORING.md).
 - `src/florida_mapper/preflight.py` checks source reachability, requested fields, per-AOI feature counts and output capacity before a fetch begins.
-- `src/florida_mapper/pipeline.py` runs preflight, fetch, preparation and scoring as one command, stopping at the first stage that cannot supply the next.
-- `app.py` is a viewer, not a fetch orchestrator. Run the pipeline (or the individual commands), then pick a local GeoPackage from the sidebar list. It discovers what is in `data/processed/` rather than assuming a filename, and reads the scoring columns when the selected layer has them. It is indicator-agnostic: weights, score columns, map popups and the contribution breakdown are built from whatever `std_*` and `contrib_*` columns the layer carries, so changing the indicator set in `config/indicators.toml` needs no change here.
-- `app.py` re-weights interactively via `rescore()`, which reapplies weights to the stored standardised values and mirrors `scoring.py`'s aggregation and percentile classification. Weights are a view-level override; the file on disk is unchanged, and the configured defaults still live in `config/indicators.toml`. Re-standardising, and therefore changing an AOI or an indicator definition, still requires a pipeline run.
+- `src/florida_mapper/pipeline.py` runs preflight, fetch, preparation, scoring and export as one command, stopping at the first stage that cannot supply the next.
+- `src/florida_mapper/export_viewer.py` writes the viewer's GeoJSON, plus a standalone `viewer/<region>.html` with the data inlined for use without a server. Parcel identity in the export is `analysis_row_id`, which is unique within a run; `PARCEL_ID` is not, and is carried only as a label.
+- `src/florida_mapper/server.py` serves `viewer/` on `127.0.0.1:8000`. FastAPI is an optional extra that adds a small JSON API; without it the same command falls back to `http.server`. The server does not score, and a test asserts it imports nothing from the scoring modules.
+- `viewer/` is the frontend: hand-written `index.html`, `style.css` and `app.js`, with MapLibre GL vendored under `viewer/vendor/` so an unreachable CDN cannot break it. It re-weights indicators in the browser and is indicator-agnostic, building its panels from whatever `std_*` columns the export carries.
+- `app.py` is a secondary Streamlit viewer reading the processed GeoPackages directly. It duplicates the browser viewer's re-weighting in Python via `rescore()`. Streamlit renders its own markup, so the page cannot be styled past a point; `viewer/` is the frontend that is maintained.
 - No county-boundary dataset is included. Supply one yourself for a county run, or use a bbox for a small test. Raw downloads and generated outputs are ignored by Git.
 
 ## Command-line entry points
@@ -60,13 +62,17 @@ uv run python -m florida_mapper \
 
 `EPSG:6439` is the projected CRS used for the existing Tampa workflow. Choose a suitable projected CRS for other regions before calculating area.
 
-### Launch the dashboard
+### Open the viewer
 
 ```bash
-uv run streamlit run app.py
+uv run --no-sync python -m florida_mapper.server
 ```
 
-The sidebar lists the GeoPackages in `data/processed/` (scored first) and an optional fetched FHD GeoPackage, whose default path follows the region of the selected output. The viewer does not select or fetch an AOI itself.
+Serves `viewer/` on `http://127.0.0.1:8000/` and opens a browser. Needs nothing beyond the
+standard library; `uv sync --extra api` adds the JSON API. `viewer/<region>.html` can also be
+opened directly, with no server at all.
+
+The viewer displays an export; it does not select or fetch an area of interest itself.
 
 ## Next steps
 
@@ -75,7 +81,8 @@ The sidebar lists the GeoPackages in `data/processed/` (scored first) and an opt
 3. ~~Split spatial preparation from indicator calculations and add a pipeline module to coordinate stages.~~ Done: `indicators.py` is separate from `processing.py`, coordinated by `pipeline.py`.
 4. ~~Define land-cover and hydrology indicators, classification crosswalks, missing-data handling, and measurement units.~~ Done for FLUCCS level 1 and FHD areas; a level-2/3 crosswalk and flowline measures remain.
 5. ~~Document indicator direction and standardization, then implement configurable weights.~~ Done: see [SCORING.md](SCORING.md) and `config/indicators.toml`.
-6. ~~Expand the dashboard to explore fetched inputs and scored outputs while keeping analysis calculations outside the UI.~~ Done: the viewer discovers processed outputs and surfaces priority scores, classes and per-indicator contributions; all calculations remain in the pipeline.
+6. ~~Expand the dashboard to explore fetched inputs and scored outputs while keeping analysis calculations outside the UI.~~ Done: the browser viewer shows priority scores, classes and per-indicator contributions, and re-weights live. Standardisation stays in the pipeline.
+9. Remove the Streamlit viewer (`app.py`) and its dependencies; `viewer/` supersedes it.
 7. Confirm the default eligibility rules and set an area floor; the defaults in `config/indicators.toml` are a starting point for review.
 8. Validate weight sensitivity, and compare rankings against an external benchmark such as Florida Forever once a candidate set is large enough.
 

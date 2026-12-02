@@ -4,9 +4,10 @@ The fetch command writes AOI-specific GeoPackages and JSON metadata sidecars und
 
 | Dataset | Publisher/access | Selection | Output |
 |---|---|---|---|
-| Statewide parcels | Florida statewide cadastral ArcGIS FeatureServer | Spatially queried by AOI; only `PARCEL_ID`, `PARCELNO`, and `CO_NO` plus geometry are requested | `parcels.gpkg`, layer `parcels` |
+| Statewide parcels | Florida statewide cadastral ArcGIS FeatureServer | Spatially queried by AOI. `--parcel-fields identifiers` requests `PARCEL_ID`, `PARCELNO` and `CO_NO` only; `scoring`, which the pipeline uses by default, adds the valuation and use-code fields listed below | `parcels.gpkg`, layer `parcels` |
 | Statewide land use / land cover | FDEP/WMD statewide FLUCCS ArcGIS FeatureServer | Spatially queried by AOI; thematic source attributes retained | `statewide_landcover.gpkg`, layer `statewide_landcover` |
 | Florida Hydrography Dataset (FHD) 24K areas | FDEP ArcGIS MapServer area polygon layer (`MapServer/5`) | Spatially queried by AOI; does not yet fetch FHD line/flowline layers | `fhd_24k_areas.gpkg`, layer `fhd_24k_areas` |
+| Florida Conservation Lands / Florida Managed Areas (FLMA) | Florida Natural Areas Inventory versioned ZIP | Download statewide ZIP if that version is not cached, then locally subset complete features intersecting AOI | `fnai_flma.gpkg`, layer `fnai_flma` |
 
 ### Known issue: the FHD layer in use is too narrow
 
@@ -24,7 +25,6 @@ The single Area feature covered 78.7 acres and intersected 2 of 1,074 eligible p
 `MapServer/6` (Waterbody) is the general polygon layer: 377 features and 12,943 acres in the same AOI. Note its composition before adopting it - 306 of those 377 are FTYPE 466 (swamp/marsh), which overlaps FLUCCS 6000 wetlands (19,290 acres in the same AOI), so it would partly re-measure the existing wetland indicator.
 
 `MapServer/4` (Flowline) is the stream network as polylines with a `LENGTHKM` field. Nothing else in the pipeline measures streams, so it is the addition that would contribute new information, but it needs a length- or distance-based indicator rather than an area share.
-| Florida Conservation Lands / Florida Managed Areas (FLMA) | Florida Natural Areas Inventory versioned ZIP | Download statewide ZIP if that version is not cached, then locally subset complete features intersecting AOI | `fnai_flma.gpkg`, layer `fnai_flma` |
 
 ## AOI and data handling
 
@@ -43,11 +43,13 @@ Processing computes parcel overlap with conservation lands. Parcel-level indicat
 
 Measured per parcel: share of area in each grouped FLUCCS level-1 class, share under mapped surface water, distance to the nearest conservation land, area in acres, and assessed land value per acre when the parcel fetch requested the valuation fields. Each area-share indicator carries a coverage column, and indicators below the coverage threshold are recorded as missing rather than zero.
 
+The pipeline's last stage exports the scored layer to `viewer/data/<region>.geojson` for the browser viewer. Only the standardised values and a few raw measurements travel; see [SCORING.md](SCORING.md).
+
 Not yet implemented: a FLUCCS level-2/level-3 crosswalk (only level 1 is grouped today), FHD line/flowline measures, and weight-sensitivity validation.
 
 ## Parcel attribute fields
 
-The parcel fetch requests identifiers only by default. `--parcel-fields scoring` additionally requests `DOR_UC`, `PA_UC`, `JV`, `LND_VAL`, `LND_SQFOOT`, `NO_BULDNG`, `OWN_STATE_` and `ASMNT_YR`.
+`--parcel-fields identifiers` requests `PARCEL_ID`, `PARCELNO` and `CO_NO` only. `--parcel-fields scoring` adds `DOR_UC`, `PA_UC`, `JV`, `LND_VAL`, `LND_SQFOOT`, `NO_BULDNG`, `OWN_STATE_` and `ASMNT_YR`. The standalone fetch command defaults to `identifiers`; the pipeline defaults to `scoring`, because eligibility needs `DOR_UC`.
 
 `DOR_UC` is the statewide 3-character use code and is comparable across all 67 counties; it drives eligibility. `PA_UC` is county-defined, often blank, and must not be scored on. Blank string fields in this source are returned as a single space rather than NULL.
 
