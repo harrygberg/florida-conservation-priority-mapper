@@ -84,3 +84,37 @@ The viewer displays an export; it does not select or fetch an area of interest i
 7. Confirm the default eligibility rules and set an area floor; the defaults in `config/indicators.toml` are a starting point for review.
 8. Validate weight sensitivity, and compare rankings against an external benchmark such as Florida Forever once a candidate set is large enough.
 
+## Known issues
+
+Recorded 2026-12-02, at commit `d30334b` (the `expand_and_connect` preset).
+
+### Failing tests
+
+- `tests/test_indicators.py::test_partial_coverage_is_used_when_the_threshold_allows_it` still expects wetlands to count as natural cover (0.3). `d30334b` deliberately made the two exclusive, so the expectation and its comment need updating to 0.0; the code is right.
+- `tests/test_scoring.py::test_brief_extracts_the_innermost_cause` catches a real regression. The `_brief` rewrite in `preflight.py` no longer extracts the innermost cause of a nested proxy error, so preflight prints a truncated `...Unable to connect to p...` instead of `Tunnel connection failed: 403 host is not on the allow list`.
+
+### Generated outputs on the development machine
+
+The Hillsborough River outputs in `data/processed/` and `viewer/` predate `d30334b`: they use the old natural-cover rule, conservation land fetched inside the AOI only (3 features), and no preset. Refresh them with the two commands under "Refresh the data" in the README. A rehearsal of those commands on 2026-12-02 fetched 50 conservation features and scored 1,074 parcels on five weighted indicators (215 / 322 / 537), and the viewer's scoring matched the pipeline exactly.
+
+### Open findings from the 2026-12-01 audit (not fixed)
+
+- Surface water has no coverage column: a parcel no FHD feature reaches records 0, which reads as measured "no water". Inert while its weight is 0.
+- `score_weight_coverage` counts only the indicators that survived the run. An indicator dropped whole -- for example connectivity when no conservation land lies within 20 km, now a valid empty result -- still leaves every parcel at 100% coverage.
+- A failed fetch leaves the previous extract for that region in place, and the pipeline uses it.
+- Preflight approximates: it estimates requests at `maxRecordCount` though the fetch batches at 500 (reports 1 request, makes 4), and counts features by envelope (1,654 parcels counted, 1,538 kept; the 116 lie 0.7-84 m outside the AOI). Its `--output-root` default is relative to the working directory, and its module docstring's second sentence no longer reads correctly after `d30334b`.
+- The pipeline does not run `score.py`'s warning for an indicator with one value, and with every weight at zero it reports "No configured indicator could be measured".
+- Viewer text: the summary always says "percentile standardisation"; with a single measured-only indicator the note reads "is measured but carry"; "Reset to the selected preset" shows even when no preset was used; an eligible parcel whose measured indicators are all weighted zero renders as "Failed eligibility".
+- `tests/test_server.py`'s no-scoring guard checks imports from `scoring`, `indicators` and `processing`, not `score` or `export_viewer`.
+- `processing.py` has two pre-existing ruff findings (I001, UP035), left alone deliberately.
+- Node.js is not installed on the development machine, so the viewer-agreement tests skip there; the agreement was checked in a browser instead.
+
+### Decisions for the subject-matter lead
+
+- The eligibility use codes and area floor. `min_acres` is 0, and 981 of 1,074 eligible parcels in the test AOI are under 5 acres.
+- `surface_water`: its direction, which FHD layer (5, 6 or 4), and a missing-data rule before it is weighted.
+- Developed parcels outscoring agricultural ones (see SCORING.md); `lc_developed_ratio` with `direction = "lower"` is a candidate.
+- The `land_cost` comment in `config/indicators.toml` says the default parcel fetch does not request `LND_VAL`; the pipeline does, and the preset weights it.
+- The "Observed behaviour, first real run" figures in SCORING.md predate the wetland change.
+- Everything has been validated on one AOI.
+

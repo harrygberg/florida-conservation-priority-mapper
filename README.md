@@ -1,6 +1,6 @@
 # Florida Conservation Priority Mapper
 
-A reproducible GIS workflow for exploring unprotected Florida parcels with potential conservation value. The first milestone loads a local parcel subset and Florida conservation lands, validates and aligns the layers, flags parcels that overlap conserved lands, and exports a review layer for later scoring.
+A reproducible GIS workflow for exploring unprotected Florida parcels with potential conservation value. One pipeline command fetches public parcel, land-cover, hydrography and conservation-land data for an area of interest, measures parcel-level indicators, scores and ranks the eligible parcels, and exports them to a browser viewer where the weights can be moved live.
 
 This project is a planning aid and screening tool. A score is not a recommendation or decision to acquire a conservation easement.
 
@@ -13,6 +13,77 @@ uv sync
 ```
 
 The raw source files belong under `data/raw/`; generated layers belong under `data/processed/`. Both folders are excluded from Git. Keep source downloads unchanged and record the source URL, retrieval date, version, license/terms, CRS, and processing notes in `data/README.md`.
+
+`uv sync` needs PyPI. On a machine that cannot reach it, use `uv run --no-sync ...` with the
+environment that is already installed; every command below works that way.
+
+## Quick reference
+
+### Open the viewer
+
+Any of these shows the same data. Run them from the repository root.
+
+```bash
+# 1. No server: double-click the standalone file, or
+start viewer/hillsborough_river.html      # Windows; use `open` on macOS
+
+# 2. Local server, standard library only
+uv run --no-sync python -m florida_mapper.server
+
+# 3. The same server plus the JSON API (installs FastAPI once)
+uv sync --extra api
+uv run --no-sync python -m florida_mapper.server
+```
+
+The server opens `http://127.0.0.1:8000/?region=<region>`; add `--region <name>` to choose
+which export opens, `--no-open` to skip the browser, `--port` to move it. Map tiles need a
+network connection; everything else, MapLibre included, is local.
+
+### Refresh the data after a scoring change
+
+The viewer shows whatever the pipeline last exported. After the indicators, weights or
+presets change, re-run it; with `--skip-fetch` it reuses the downloaded extracts and takes
+about 15 seconds:
+
+```bash
+uv run --no-sync python -m florida_mapper.pipeline \
+  --bbox -82.26 28.11 -82.19 28.18 --region hillsborough_river --target-crs EPSG:6439 \
+  --skip-fetch --skip-preflight --preset expand_and_connect
+```
+
+That rewrites `data/processed/hillsborough_river_parcel_{review,scored}.gpkg`,
+`viewer/data/hillsborough_river.geojson` and `viewer/hillsborough_river.html`. Drop `--preset`
+for the default weights in `config/indicators.toml`.
+
+Conservation land is now fetched 20 km beyond the AOI so that distances near its edge are
+real. An extract fetched before that change holds only the land inside the AOI; refresh it
+once (needs the network; the statewide FNAI archive is reused from the cache):
+
+```bash
+uv run --no-sync python -m florida_mapper.fetch \
+  --bbox -82.26 28.11 -82.19 28.18 --region hillsborough_river --sources conservation
+```
+
+On the Hillsborough River AOI that raised the conservation features from 3 to 50.
+
+### Try another area
+
+Pick a box of roughly the same size (0.07 degrees, about 7 km, a side) that contains farm,
+timber, ranch or vacant land -- built-up areas have no eligible parcels -- and give it its own
+region name:
+
+```bash
+uv run --no-sync python -m florida_mapper.preflight --bbox WEST SOUTH EAST NORTH --parcel-fields scoring
+uv run --no-sync python -m florida_mapper.pipeline --bbox WEST SOUTH EAST NORTH \
+  --region my_area --target-crs EPSG:6439 --preset expand_and_connect
+uv run --no-sync python -m florida_mapper.server --region my_area
+```
+
+EPSG:6439 (Florida GDL Albers, metres) works anywhere in the state. Each region keeps its own
+files, and `?region=` in the URL switches between them. Scores rank parcels within their own
+area only, so compare areas by what they surface, not by score. If a fetch fails, re-run with
+a new region name: a failed fetch leaves the previous extract for that region in place, and the
+pipeline will use it.
 
 ## First local run
 
@@ -35,6 +106,19 @@ The program reads only the parcel ID plus the available `PARCELNO` and `CO_NO` f
 The viewer is a static page under `viewer/`. The pipeline's last stage exports the scored
 layer to `viewer/data/<region>.geojson`; the page reads that file and does the rest in the
 browser.
+
+| File | Role |
+| --- | --- |
+| `viewer/index.html` | the page |
+| `viewer/style.css` | its styling |
+| `viewer/app.js` | loading, scoring, weight sliders, map and ranking |
+| `viewer/vendor/maplibre-gl.{js,css}` | the map library, vendored so no CDN is needed |
+| `viewer/data/<region>.geojson` | one region's export, written by the pipeline |
+| `viewer/<region>.html` | the standalone page: `index.html` with that export inlined |
+| `src/florida_mapper/server.py` | serves the folder; never scores |
+
+`viewer/verify_scoring.mjs` and `viewer/render_check.mjs` are test helpers, not part of the
+page.
 
 ```bash
 uv run python -m florida_mapper.server
@@ -187,13 +271,26 @@ Use `--parcel-columns FIELD1,FIELD2` to keep additional non-sensitive fields req
 
 Do not commit raw or restricted datasets. The repository ignores files under `data/raw/` and `data/processed/`.
 
-## First milestones
+## Tests
 
-1. Run the local overlap workflow and inspect data-quality counts and sample geometries.
-2. Verify county-code and parcel-ID behavior against the source documentation.
-3. Add land-cover, connectivity, and hydrology indicators.
-4. Standardize indicators and implement configurable, documented weights.
-5. Add scenario comparisons, maps, exports, and source-update detection.
+```bash
+uv run --no-sync pytest -q
+```
+
+`tests/test_server.py` needs the `api` extra and skips without it. Two tests in
+`tests/test_viewer.py` need Node.js: one runs `app.js`'s scoring against a real pipeline output
+and requires exact agreement, the other boots the standalone page (and also needs `jsdom`).
+Without Node they skip, so a passing suite does not by itself prove the viewer agrees with the
+pipeline -- install Node before relying on it. Tests that read a real pipeline output skip when
+`data/processed/hillsborough_river_parcel_scored.gpkg` is absent.
+
+Lint only the files you change (`uv run --no-sync ruff check <files>`); do not run
+`ruff --fix` across the tree.
+
+## Status and next steps
+
+Open issues, known test failures and pending decisions are tracked in
+[docs/PROJECT_OVERVIEW.md](docs/PROJECT_OVERVIEW.md#known-issues).
 
 ## Layout
 
