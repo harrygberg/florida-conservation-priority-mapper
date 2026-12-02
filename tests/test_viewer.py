@@ -40,32 +40,94 @@ def test_the_page_references_only_files_that_exist():
         assert (VIEWER / asset).is_file(), asset
 
 
+def _stored_preset(parcels) -> str | None:
+    values = parcels.get("scoring_preset")
+    values = values.dropna() if values is not None else []
+    return str(values.iloc[0]) if len(values) else None
+
+
 @needs_output
 def test_export_builds_a_payload_the_viewer_can_read():
     import geopandas as gpd
 
     from florida_mapper.export_viewer import build_payload, load_indicator_metadata
+    from florida_mapper.scoring import load_weight_presets
 
     parcels = gpd.read_file(SCORED, layer=SCORED.stem)
-    indicators, breaks = load_indicator_metadata(REPO / "config" / "indicators.toml")
+    config = REPO / "config" / "indicators.toml"
+    indicators, breaks = load_indicator_metadata(config, preset=_stored_preset(parcels))
     payload = build_payload(
-        parcels, indicators=indicators, class_breaks=breaks, region="t", simplify_m=4.0
+        parcels,
+        indicators=indicators,
+        class_breaks=breaks,
+        region="t",
+        presets=load_weight_presets(config),
+        simplify_m=4.0,
     )
 
     meta = payload["metadata"]
     assert meta["scorable"] == int(parcels["priority_score"].notna().sum())
+    assert meta["eligible"] == int(parcels["eligible_for_scoring"].sum())
+    assert meta["method"] == "percentile"
+    # Every measurable indicator is standardised, weighted or not, so presets can switch
+    # client side; surface_water is at weight 0 in every preset but still offered.
     assert [i["name"] for i in meta["indicators"]] == [
         "natural_cover",
         "wetland",
         "connectivity",
         "size",
+        "land_cost",
+        "surface_water",
     ]
-    assert [i["name"] for i in meta["measured_only"]] == ["land_cost", "surface_water"]
+    assert meta["unavailable"] == []
+    assert meta["presets"][0]["name"] is None
+    assert "expand_and_connect" in [p["name"] for p in meta["presets"]]
 
     # Identity must be unique, which PARCEL_ID is not.
     ids = [f["properties"]["rid"] for f in payload["features"]]
     assert len(ids) == len(set(ids)), "analysis_row_id is not unique in the export"
     assert len({f["properties"]["id"] for f in payload["features"]}) < len(ids)
+    assert sum(f["properties"]["el"] for f in payload["features"]) == meta["eligible"]
+
+
+def test_payload_carries_eligibility_method_presets_and_unavailable_indicators():
+    """Synthetic layer: no pipeline output needed."""
+    import geopandas as gpd
+    import numpy as np
+    from shapely.geometry import box
+
+    from florida_mapper.export_viewer import build_payload
+
+    layer = gpd.GeoDataFrame(
+        {
+            "analysis_row_id": [1, 2, 3],
+            "PARCEL_ID": ["A", "B", "C"],
+            "eligible_for_scoring": [True, True, False],
+            "std_size": [0.0, 1.0, np.nan],
+            "priority_score": [0.0, 1.0, np.nan],
+            "scoring_method": ["robust_minmax"] * 3,
+            "scoring_preset": [None] * 3,
+        },
+        geometry=[box(0, 0, 100, 100), box(100, 0, 200, 100), box(200, 0, 300, 100)],
+        crs="EPSG:6439",
+    )
+    indicators = [
+        {"name": "size", "label": "Parcel size", "weight": 1.0},
+        {"name": "land_cost", "label": "Land cost", "weight": 0.0},
+    ]
+    presets = [{"name": None, "label": "Default", "description": "", "weights": {"size": 1.0}}]
+    payload = build_payload(
+        layer, indicators=indicators, class_breaks=(0.2, 0.5), region="t", presets=presets
+    )
+    meta = payload["metadata"]
+    assert meta["method"] == "robust_minmax"
+    assert meta["scoring_preset"] is None
+    assert meta["eligible"] == 2
+    assert [i["name"] for i in meta["indicators"]] == ["size"]
+    assert [i["name"] for i in meta["unavailable"]] == ["land_cost"]
+    assert meta["presets"] == presets
+    assert [f["properties"]["el"] for f in payload["features"]] == [1, 1, 0]
+    assert "measured_only" not in meta
 
 
 @needs_output
@@ -76,7 +138,9 @@ def test_export_refuses_a_layer_it_cannot_re_weight():
 
     parcels = gpd.read_file(SCORED, layer=SCORED.stem)
     stripped = parcels.drop(columns=[c for c in parcels.columns if c.startswith("std_")])
-    indicators, breaks = load_indicator_metadata(REPO / "config" / "indicators.toml")
+    indicators, breaks = load_indicator_metadata(
+        REPO / "config" / "indicators.toml", preset=_stored_preset(parcels)
+    )
     with pytest.raises(ValueError, match="standardised"):
         build_payload(stripped, indicators=indicators, class_breaks=breaks, region="t")
 
@@ -154,40 +218,62 @@ def test_a_pipeline_run_refreshes_the_standalone_page(tmp_path):
 @needs_output
 @pytest.mark.skipif(shutil.which("node") is None, reason="needs Node to run the viewer's code")
 def test_viewer_scoring_agrees_with_the_pipeline(tmp_path):
-    """Run app.js's own scoring and require it to reproduce the written output exactly."""
+    """Run app.js's own scoring at every preset's weights and require exact agreement with
+    score_parcels at the same weights, re-standardised from the raw columns."""
+    from dataclasses import replace
+
     import geopandas as gpd
 
     from florida_mapper.export_viewer import build_payload, load_indicator_metadata
+    from florida_mapper.scoring import (
+        load_indicator_config,
+        load_weight_presets,
+        score_parcels,
+        scoring_specs,
+    )
 
+    config = REPO / "config" / "indicators.toml"
     parcels = gpd.read_file(SCORED, layer=SCORED.stem)
-    indicators, breaks = load_indicator_metadata(REPO / "config" / "indicators.toml")
+    indicators, breaks = load_indicator_metadata(config, preset=_stored_preset(parcels))
+    presets = load_weight_presets(config)
     payload = build_payload(
-        parcels, indicators=indicators, class_breaks=breaks, region="t", simplify_m=4.0
+        parcels, indicators=indicators, class_breaks=breaks, region="t", presets=presets
     )
     geojson = tmp_path / "t.geojson"
     geojson.write_text(json.dumps(payload), encoding="utf-8")
 
-    scored = parcels.loc[parcels["priority_score"].notna()]
-    expected = {
-        str(int(row["analysis_row_id"])): {
-            "score": float(row["priority_score"]),
-            "cls": str(row["priority_class"]),
+    specs, options, _ = load_indicator_config(config)
+    usable, _ = scoring_specs([replace(s, weight=1.0) for s in specs], parcels)
+    method = options.get("method", "percentile")
+    for preset in presets:
+        weighted = [replace(s, weight=preset["weights"][s.name]) for s in usable]
+        scored = score_parcels(
+            parcels, weighted, method=method, class_breaks=breaks,
+            eligible_column="eligible_for_scoring",
+        )
+        scored = scored.loc[scored["priority_score"].notna()]
+        expected = {
+            str(int(row["analysis_row_id"])): {
+                "score": float(row["priority_score"]),
+                "cls": str(row["priority_class"]),
+            }
+            for _, row in scored.iterrows()
         }
-        for _, row in scored.iterrows()
-    }
-    expected_path = tmp_path / "expected.json"
-    expected_path.write_text(json.dumps(expected), encoding="utf-8")
+        expected_path = tmp_path / "expected.json"
+        expected_path.write_text(json.dumps(expected), encoding="utf-8")
+        weights_path = tmp_path / "weights.json"
+        weights_path.write_text(json.dumps(preset["weights"]), encoding="utf-8")
 
-    result = subprocess.run(
-        ["node", "verify_scoring.mjs", str(geojson), str(expected_path)],
-        cwd=VIEWER,
-        capture_output=True,
-        text=True,
-        timeout=180,
-        check=False,
-    )
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert "AGREES with the pipeline" in result.stdout
+        result = subprocess.run(
+            ["node", "verify_scoring.mjs", str(geojson), str(expected_path), str(weights_path)],
+            cwd=VIEWER,
+            capture_output=True,
+            text=True,
+            timeout=180,
+            check=False,
+        )
+        assert result.returncode == 0, f"{preset['label']}: " + result.stdout + result.stderr
+        assert "AGREES with the pipeline" in result.stdout
 
 
 def _has_jsdom() -> bool:
@@ -223,5 +309,9 @@ def test_the_standalone_page_boots_and_renders():
     )
     assert result.returncode == 0, result.stdout + result.stderr
     assert "PAGE RENDERS" in result.stdout
-    assert "ranked rows    : 10" in result.stdout
-    assert "weight sliders : 4" in result.stdout
+    meta = _inlined_payload(page)["metadata"]
+    assert "ranked rows    : 25" in result.stdout
+    assert f"weight sliders : {len(meta['indicators'])}" in result.stdout
+    assert f"preset buttons : {len(meta['presets'])}" in result.stdout
+    assert "selected panel : shown" in result.stdout
+    assert "after clear    : hidden" in result.stdout

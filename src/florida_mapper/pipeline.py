@@ -31,8 +31,13 @@ from .indicators import ELIGIBILITY_COLUMN, apply_eligibility
 from .paths import project_path
 from .preflight import report, run_preflight
 from .processing import prepare_parcels
-from .score import build_indicators
-from .scoring import available_specs, load_indicator_config, score_parcels
+from .score import METHOD_COLUMN, build_indicators, flat_indicator_warnings
+from .scoring import (
+    load_indicator_config,
+    load_weight_presets,
+    score_parcels,
+    scoring_specs,
+)
 from .sources.parcels import FIELD_SETS, PARCEL_FIELDS
 
 DEFAULT_CONFIG = project_path("config", "indicators.toml")
@@ -179,13 +184,18 @@ def run(args: argparse.Namespace) -> int:
             file=sys.stderr,
         )
         return 1
-    weighted = [spec for spec in specs if spec.weight > 0]
-    usable, unusable = available_specs(weighted, enriched)
-    for spec in unusable:
-        print(f"  dropped {spec.name!r}: column {spec.column!r} has no values")
-    if not usable:
-        print("\nNo configured indicator could be measured.", file=sys.stderr)
+    # Every measurable indicator is standardised, whatever its weight in this run. The
+    # standardised values do not depend on weights, so carrying all of them lets the viewer
+    # switch presets live; an indicator at weight 0 leaves the score unchanged.
+    try:
+        usable, unusable = scoring_specs(specs, enriched)
+    except ValueError as exc:
+        print(f"\n{exc}", file=sys.stderr)
         return 1
+    for spec in unusable:
+        print(f"  not measured: {spec.name!r} (column {spec.column!r} has no values)")
+    for warning in flat_indicator_warnings(usable, enriched):
+        print(f"  {warning}")
 
     method = args.method or options.get("method", "percentile")
     breaks = tuple(options.get("class_breaks", (0.2, 0.5)))
@@ -193,6 +203,7 @@ def run(args: argparse.Namespace) -> int:
         enriched, usable, method=method, class_breaks=breaks,
         eligible_column=ELIGIBILITY_COLUMN,
     )
+    scored[METHOD_COLUMN] = method
     if args.preset:
         scored["scoring_preset"] = args.preset
     scored_path = processed_dir / f"{args.region}_parcel_scored.gpkg"
@@ -203,6 +214,9 @@ def run(args: argparse.Namespace) -> int:
     if args.preset:
         print(f"  weight preset: {args.preset}")
     print("  indicators: " + ", ".join(f"{s.name}(w={s.weight:g})" for s in usable))
+    unweighted = [s.name for s in usable if s.weight == 0]
+    if unweighted:
+        print(f"  standardised for the viewer only (weight 0): {', '.join(unweighted)}")
     print(f"  {ranked:,} scored of {len(scored):,} -> {scored_path}")
     for label in ("high", "medium", "low"):
         print(f"    {label}: {int((scored['priority_class'] == label).sum()):,}")
@@ -220,7 +234,12 @@ def run(args: argparse.Namespace) -> int:
 
         indicators, breaks = load_indicator_metadata(args.config, preset=args.preset)
         payload = build_payload(
-            scored, indicators=indicators, class_breaks=breaks, region=args.region
+            scored,
+            indicators=indicators,
+            class_breaks=breaks,
+            region=args.region,
+            method=method,
+            presets=load_weight_presets(args.config),
         )
         # The standalone page carries its own copy of the data, so it is rebuilt here too;
         # otherwise a re-run would leave it showing the previous scores.

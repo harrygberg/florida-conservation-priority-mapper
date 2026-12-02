@@ -29,7 +29,7 @@ from . import indicators as ind
 from .aoi import CONNECTIVITY_SEARCH_RADIUS_M
 from .indicators import ELIGIBILITY_COLUMN, apply_eligibility
 from .paths import project_path
-from .scoring import available_specs, load_indicator_config, score_parcels
+from .scoring import IndicatorSpec, load_indicator_config, score_parcels, scoring_specs
 
 ELIGIBILITY_HELP = (
     "No parcel passed the eligibility filter. Check the use-code rules in the config, or "
@@ -37,6 +37,30 @@ ELIGIBILITY_HELP = (
 )
 
 DEFAULT_CONFIG = project_path("config", "indicators.toml")
+# Written beside scoring_preset so an export made later knows how the layer was standardised.
+METHOD_COLUMN = "scoring_method"
+
+
+def flat_indicator_warnings(
+    specs: list[IndicatorSpec], parcels: pd.DataFrame
+) -> list[str]:
+    """Name each indicator that has one value across every eligible parcel.
+
+    Such an indicator standardises to a flat 0.5: it changes no ranking but still consumes
+    its share of the weight, diluting the indicators that do discriminate. That is easy to
+    miss in the output, so the pipeline and this command both say it plainly.
+    """
+    eligible = parcels.get(ELIGIBILITY_COLUMN)
+    pool = parcels if eligible is None else parcels.loc[eligible.fillna(False).astype(bool)]
+    warnings = []
+    for spec in specs:
+        values = pd.to_numeric(pool[spec.column], errors="coerce").dropna()
+        if len(values) > 1 and values.nunique() == 1:
+            warnings.append(
+                f"warning: {spec.name!r} has one value across all eligible parcels; "
+                "it cannot separate them, and any weight it gets only dilutes the others"
+            )
+    return warnings
 
 
 def build_indicators(
@@ -157,27 +181,16 @@ def main() -> None:
     )
     if counts["eligible"] == 0:
         raise SystemExit(ELIGIBILITY_HELP)
-    weighted = [spec for spec in specs if spec.weight > 0]
-    if not weighted:
-        raise SystemExit(f"{args.config} gives every indicator zero weight.")
-    usable, unusable = available_specs(weighted, enriched)
+    # Every measurable indicator is standardised, weighted or not, so the viewer can switch
+    # presets without a re-run; a weight-0 indicator does not change the score.
+    try:
+        usable, unusable = scoring_specs(specs, enriched)
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from exc
     for spec in unusable:
-        print(f"  dropped indicator {spec.name!r}: column {spec.column!r} has no values")
-    if not usable:
-        raise SystemExit("No configured indicator could be measured for these parcels.")
-
-    # An indicator with no spread standardises to a flat 0.5 for every parcel: it changes no
-    # ranking but still consumes its share of the weight, diluting the indicators that do
-    # discriminate. That is easy to miss in the output, so say it plainly.
-    eligible = enriched.get("eligible_for_review")
-    pool = enriched if eligible is None else enriched.loc[eligible.fillna(False).astype(bool)]
-    for spec in usable:
-        values = pd.to_numeric(pool[spec.column], errors="coerce").dropna()
-        if len(values) > 1 and values.nunique() == 1:
-            print(
-                f"  warning: {spec.name!r} has one value across all eligible parcels; "
-                f"it cannot separate them and only dilutes the other weights"
-            )
+        print(f"  not measured: {spec.name!r} (column {spec.column!r} has no values)")
+    for warning in flat_indicator_warnings(usable, enriched):
+        print(f"  {warning}")
 
     method = args.method or options.get("method", "percentile")
     breaks = tuple(options.get("class_breaks", (0.2, 0.5)))
@@ -185,6 +198,7 @@ def main() -> None:
         enriched, usable, method=method, class_breaks=breaks,
         eligible_column=ELIGIBILITY_COLUMN,
     )
+    scored[METHOD_COLUMN] = method
     if args.preset:
         scored["scoring_preset"] = args.preset
 

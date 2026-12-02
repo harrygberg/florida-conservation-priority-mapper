@@ -127,7 +127,9 @@ def score_parcels(
     """Compute the composite priority score and per-indicator contributions.
 
     Standardisation is fitted on eligible parcels only, so ineligible rows cannot stretch the
-    scale. Ineligible rows are carried through unscored.
+    scale. Ineligible rows are carried through unscored. It does not depend on the weights, so
+    an indicator passed at weight 0 is standardised but changes nothing else: its contribution
+    is 0 and it counts toward neither the denominator nor ``indicators_scored``.
 
     Returns a copy with ``std_<name>`` and ``contrib_<name>`` columns per indicator, plus
     ``priority_score``, ``priority_class``, ``indicators_scored`` and ``score_weight_coverage``.
@@ -177,7 +179,10 @@ def score_parcels(
     for spec in specs:
         contribution = weighted[spec.name].div(denominator.where(denominator > 0))
         result[f"contrib_{spec.name}"] = contribution.where(scorable)
-    result[COUNT_COLUMN] = available.sum(axis=1).where(scorable).astype("Int64")
+    # Only indicators that carry weight count as scored: one at weight 0 is standardised so a
+    # viewer can re-weight it, but it did not contribute to this score.
+    counted = available.loc[:, weights > 0]
+    result[COUNT_COLUMN] = counted.sum(axis=1).where(scorable).astype("Int64")
     result[COVERAGE_COLUMN] = (denominator / total_weight).where(scorable)
 
     result[CLASS_COLUMN] = _classify(result[SCORE_COLUMN], low_break, high_break)
@@ -294,3 +299,66 @@ def available_specs(
         else:
             usable.append(spec)
     return usable, unusable
+
+
+def scoring_specs(
+    specs: Iterable[IndicatorSpec], parcels: pd.DataFrame
+) -> tuple[list[IndicatorSpec], list[IndicatorSpec]]:
+    """Choose the indicators a run standardises: every measurable one, whatever its weight.
+
+    Returns ``(standardised, unmeasurable)``. Weight-0 indicators are kept so that the export
+    carries their standardised values and a viewer can switch presets without a pipeline run;
+    :func:`score_parcels` gives them no influence on the score. Raises when no measurable
+    indicator has a positive weight, since there is then nothing to score.
+    """
+    usable, unusable = available_specs(specs, parcels)
+    if not usable:
+        raise ValueError("No configured indicator could be measured for these parcels.")
+    if not any(spec.weight > 0 for spec in usable):
+        unweighted = ", ".join(spec.name for spec in usable)
+        raise ValueError(
+            "Every indicator that could be measured has weight 0 in this configuration "
+            f"({unweighted}); give at least one a positive weight."
+        )
+    return usable, unusable
+
+
+def load_weight_presets(
+    config_path: str | Path, presets_path: str | Path | None = None
+) -> list[dict[str, object]]:
+    """Every weight set a viewer can offer: the config's own weights, then each named preset.
+
+    Each entry is ``{"name", "label", "description", "weights"}``. The defaults have
+    ``name=None``, matching an unset ``--preset``. Weights are read through
+    :func:`load_indicator_config`, so a preset is validated exactly as a run would validate
+    it. A missing presets file means the defaults alone.
+    """
+    specs, _, _ = load_indicator_config(config_path)
+    entries: list[dict[str, object]] = [
+        {
+            "name": None,
+            "label": "Default",
+            "description": f"The weights in {Path(config_path).name}.",
+            "weights": {spec.name: float(spec.weight) for spec in specs},
+        }
+    ]
+    preset_file = Path(presets_path) if presets_path is not None else project_path(
+        "config", "presets.toml"
+    )
+    if not preset_file.is_file():
+        return entries
+    with open(preset_file, "rb") as handle:
+        presets = tomllib.load(handle).get("presets", {})
+    for name, body in presets.items():
+        preset_specs, _, _ = load_indicator_config(
+            config_path, preset=name, presets_path=preset_file
+        )
+        entries.append(
+            {
+                "name": name,
+                "label": str(body.get("label", name)),
+                "description": str(body.get("description", "")),
+                "weights": {spec.name: float(spec.weight) for spec in preset_specs},
+            }
+        )
+    return entries

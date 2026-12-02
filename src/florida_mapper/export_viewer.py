@@ -2,7 +2,9 @@
 
 The viewer re-weights indicators in the browser. That is only possible because the
 standardised values are computed once, when the pipeline runs, and do not depend on the
-weights -- so they are carried into the export and re-weighted client side. Raw
+weights -- so they are carried into the export and re-weighted client side. The pipeline
+standardises every measurable indicator, including those at weight 0, and the export
+carries every weight preset, so the viewer can switch presets without a re-run. Raw
 measurements travel with each parcel so the viewer can explain a score without a server.
 """
 
@@ -16,8 +18,10 @@ from typing import Any
 import geopandas as gpd
 import pandas as pd
 
+from .indicators import ELIGIBILITY_COLUMN
 from .paths import project_path
-from .scoring import SCORE_COLUMN, load_indicator_config
+from .score import METHOD_COLUMN
+from .scoring import SCORE_COLUMN, load_indicator_config, load_weight_presets
 
 DEFAULT_CONFIG = project_path("config", "indicators.toml")
 DEFAULT_OUTPUT_DIR = project_path("viewer", "data")
@@ -77,16 +81,30 @@ def load_indicator_metadata(
     return indicators, (float(breaks[0]), float(breaks[1]))
 
 
+def _stored(parcels: pd.DataFrame, column: str) -> str | None:
+    """A run-level value the pipeline wrote on every row, such as the preset name."""
+    values = parcels.get(column, pd.Series(dtype=object)).dropna()
+    return str(values.iloc[0]) if not values.empty else None
+
+
 def build_payload(
     parcels: gpd.GeoDataFrame,
     *,
     indicators: list[dict],
     class_breaks: tuple[float, float],
     region: str,
+    method: str | None = None,
+    presets: list[dict] | None = None,
     simplify_m: float = 4.0,
     precision: int = 6,
 ) -> dict:
-    """Turn a scored layer into the GeoJSON the viewer reads."""
+    """Turn a scored layer into the GeoJSON the viewer reads.
+
+    ``indicators`` carries the run's own weights; ``presets`` every weight set the viewer may
+    switch to. ``method`` defaults to the one the pipeline recorded on the layer. An indicator
+    that is configured but has no standardised column -- it had no values in this run -- is
+    listed under ``unavailable`` and offered as no slider.
+    """
     available = [c[len(STD_PREFIX) :] for c in parcels.columns if c.startswith(STD_PREFIX)]
     if not available:
         raise ValueError(
@@ -96,6 +114,11 @@ def build_payload(
     scorable = [i for i in indicators if i["name"] in available]
     if not scorable:
         raise ValueError("No configured indicator matches the layer's standardised columns.")
+
+    if ELIGIBILITY_COLUMN in parcels.columns:
+        eligible = parcels[ELIGIBILITY_COLUMN].fillna(False).astype(bool)
+    else:
+        eligible = pd.Series(True, index=parcels.index)
 
     working = parcels.copy()
     if simplify_m > 0:
@@ -114,6 +137,10 @@ def build_payload(
         properties: dict[str, Any] = {
             "rid": _clean(row.get("analysis_row_id")),
             "id": _clean(row.get("PARCEL_ID")),
+            # Eligibility is not implied by the standardised values: an eligible parcel can
+            # lack every measurement the current weights use, and must not then read as
+            # having failed the gate.
+            "el": 1 if eligible.loc[row.name] else 0,
         }
         for indicator in scorable:
             properties[indicator["name"]] = _clean(row.get(f"{STD_PREFIX}{indicator['name']}"))
@@ -132,16 +159,18 @@ def build_payload(
 
     minx, miny, maxx, maxy = working.total_bounds
     scored_rows = int(parcels[SCORE_COLUMN].notna().sum()) if SCORE_COLUMN in parcels else 0
-    preset_values = parcels.get("scoring_preset", pd.Series(dtype=object)).dropna()
     return {
         "type": "FeatureCollection",
         "metadata": {
             "region": region,
-            "scoring_preset": str(preset_values.iloc[0]) if not preset_values.empty else None,
+            "scoring_preset": _stored(parcels, "scoring_preset"),
+            "method": method or _stored(parcels, METHOD_COLUMN),
             "parcels": len(working),
+            "eligible": int(eligible.sum()),
             "scorable": scored_rows,
             "indicators": scorable,
-            "measured_only": [i for i in indicators if i["name"] not in available],
+            "unavailable": [i for i in indicators if i["name"] not in available],
+            "presets": presets or [],
             "class_breaks": list(class_breaks),
             "bounds": [round(float(v), precision) for v in (minx, miny, maxx, maxy)],
         },
@@ -214,17 +243,18 @@ def main(argv: list[str] | None = None) -> int:
             break
 
     parcels = gpd.read_file(args.parcels, layer=layer)
-    preset = args.preset
-    if preset is None and "scoring_preset" in parcels.columns:
-        stored = parcels["scoring_preset"].dropna()
-        if not stored.empty:
-            preset = str(stored.iloc[0])
+    preset = args.preset or _stored(parcels, "scoring_preset")
     indicators, class_breaks = load_indicator_metadata(args.config, preset=preset)
+    # A layer scored before the method was recorded falls back to the config's own setting.
+    _, options, _ = load_indicator_config(args.config)
+    method = _stored(parcels, METHOD_COLUMN) or str(options.get("method", "percentile"))
     payload = build_payload(
         parcels,
         indicators=indicators,
         class_breaks=class_breaks,
         region=region,
+        method=method,
+        presets=load_weight_presets(args.config),
         simplify_m=args.simplify_m,
     )
 
@@ -237,9 +267,10 @@ def main(argv: list[str] | None = None) -> int:
     print(f"Wrote {standalone} ({standalone.stat().st_size / 1_048_576:.1f} MB) -- open this directly")
     print(f"  {payload['metadata']['parcels']:,} parcels, {payload['metadata']['scorable']:,} scorable")
     print(f"  indicators: {', '.join(i['name'] for i in payload['metadata']['indicators'])}")
-    if payload["metadata"]["measured_only"]:
-        names = ", ".join(i["name"] for i in payload["metadata"]["measured_only"])
-        print(f"  measured but not standardised, so not offered as weights: {names}")
+    if payload["metadata"]["unavailable"]:
+        names = ", ".join(i["name"] for i in payload["metadata"]["unavailable"])
+        print(f"  no values in this layer, so not offered as weights: {names}")
+    print(f"  presets: {', '.join(p['label'] for p in payload['metadata']['presets'])}")
     return 0
 
 

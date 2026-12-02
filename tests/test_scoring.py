@@ -13,7 +13,9 @@ from florida_mapper.scoring import (
     IndicatorSpec,
     available_specs,
     load_indicator_config,
+    load_weight_presets,
     score_parcels,
+    scoring_specs,
     standardise,
 )
 
@@ -260,6 +262,90 @@ def test_available_specs_splits_measurable_from_empty_columns():
     usable, unusable = available_specs(specs, df)
     assert [s.name for s in usable] == ["a"]
     assert {s.name for s in unusable} == {"b", "c"}
+
+
+def test_a_zero_weight_indicator_is_standardised_but_changes_nothing():
+    """The pipeline passes weight-0 indicators so the viewer can re-weight them. That must
+    leave the score, class, coverage and indicator count exactly as if it were absent."""
+    df = frame(a=[1.0, 2.0, 3.0, 4.0], b=[4.0, 1.0, 3.0, 2.0], c=[9.0, 7.0, np.nan, 8.0])
+    without = score_parcels(df, [IndicatorSpec("a", "a"), IndicatorSpec("b", "b", weight=2)])
+    with_c = score_parcels(
+        df, [IndicatorSpec("a", "a"), IndicatorSpec("b", "b", weight=2), IndicatorSpec("c", "c", weight=0)]
+    )
+    for column in ("priority_score", "score_weight_coverage", "indicators_scored"):
+        pd.testing.assert_series_equal(with_c[column], without[column])
+    pd.testing.assert_series_equal(with_c["priority_class"], without["priority_class"])
+    assert with_c["std_c"].notna().sum() == 3
+    assert (with_c["contrib_c"] == 0).all()
+
+
+def test_scoring_specs_keeps_measurable_zero_weight_indicators():
+    df = pd.DataFrame({"a": [1.0, 2.0], "b": [3.0, 1.0], "c": [np.nan, np.nan]})
+    specs = [
+        IndicatorSpec("a", "a", weight=1),
+        IndicatorSpec("b", "b", weight=0),
+        IndicatorSpec("c", "c", weight=1),
+    ]
+    usable, unusable = scoring_specs(specs, df)
+    assert [s.name for s in usable] == ["a", "b"]
+    assert [s.name for s in unusable] == ["c"]
+
+
+def test_scoring_specs_refuses_when_every_measurable_weight_is_zero():
+    df = pd.DataFrame({"a": [1.0, 2.0], "b": [np.nan, np.nan]})
+    specs = [IndicatorSpec("a", "a", weight=0), IndicatorSpec("b", "b", weight=1)]
+    with pytest.raises(ValueError, match="weight 0"):
+        scoring_specs(specs, df)
+    with pytest.raises(ValueError, match="could be measured"):
+        scoring_specs([IndicatorSpec("b", "b")], df)
+
+
+def test_weight_presets_list_the_defaults_then_every_named_preset(tmp_path):
+    config = tmp_path / "indicators.toml"
+    config.write_text(
+        """
+[[indicator]]
+name = "a"
+column = "a"
+weight = 1.0
+
+[[indicator]]
+name = "b"
+column = "b"
+weight = 0.0
+""",
+        encoding="utf-8",
+    )
+    presets = tmp_path / "presets.toml"
+    presets.write_text(
+        """
+[presets.lean]
+label = "Lean"
+description = "Mostly b."
+
+[presets.lean.weights]
+a = 0.5
+b = 2
+""",
+        encoding="utf-8",
+    )
+    entries = load_weight_presets(config, presets)
+    assert [(e["name"], e["label"]) for e in entries] == [(None, "Default"), ("lean", "Lean")]
+    assert entries[0]["weights"] == {"a": 1.0, "b": 0.0}
+    assert entries[1]["weights"] == {"a": 0.5, "b": 2.0}
+    assert entries[1]["description"] == "Mostly b."
+    # No presets file: the defaults alone.
+    assert len(load_weight_presets(config, tmp_path / "absent.toml")) == 1
+
+
+def test_shipped_presets_load():
+    from florida_mapper.paths import project_path
+
+    entries = load_weight_presets(project_path("config", "indicators.toml"))
+    assert entries[0]["name"] is None
+    assert "expand_and_connect" in [e["name"] for e in entries]
+    names = set(entries[0]["weights"])
+    assert all(set(e["weights"]) == names for e in entries)
 
 
 # ----------------------------------------------------------------- preflight
