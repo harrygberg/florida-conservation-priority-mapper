@@ -9,7 +9,7 @@ from pathlib import Path
 
 import geopandas as gpd
 
-from .aoi import load_aoi
+from .aoi import CONNECTIVITY_SEARCH_RADIUS_M, load_aoi
 from .paths import project_path
 from .sources.conservation import fetch_fnai_flma
 from .sources.hydrography import fetch_fhd_areas
@@ -55,8 +55,17 @@ def fetch_sources(
     for source in sources:
         try:
             if source == "conservation":
+                # Expand only the conservation search area; parcel selection and other
+                # source queries continue to use the exact user AOI.
+                conservation_aoi = aoi.to_crs("EPSG:5070").copy()
+                conservation_aoi.geometry = conservation_aoi.geometry.buffer(
+                    CONNECTIVITY_SEARCH_RADIUS_M
+                )
+                conservation_aoi = conservation_aoi.to_crs(aoi.crs)
                 count, output = fetch_fnai_flma(
-                    aoi, output_dir / "fnai_flma.gpkg", output_root / "_source_cache"
+                    conservation_aoi,
+                    output_dir / "fnai_flma.gpkg",
+                    output_root / "_source_cache",
                 )
             elif source == "parcels":
                 count, output = fetch_parcels(aoi, output_dir / "parcels.gpkg", parcel_fields)
@@ -64,7 +73,14 @@ def fetch_sources(
                 fetcher, filename = FETCHERS[source]
                 count, output = fetcher(aoi, output_dir / filename)
             outputs[source] = output
-            print(f"{source}: {count:,} features -> {output}")
+            if source == "conservation" and count == 0:
+                radius_km = CONNECTIVITY_SEARCH_RADIUS_M / 1000
+                print(
+                    f"conservation: no mapped lands within the {radius_km:g} km buffered AOI; "
+                    f"wrote an empty layer -> {output}"
+                )
+            else:
+                print(f"{source}: {count:,} features -> {output}")
         except Exception as exc:  # noqa: BLE001 - let remaining independent sources finish.
             failures.append((source, str(exc)))
     return outputs, failures

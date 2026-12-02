@@ -309,7 +309,8 @@ async function boot() {
   $("#summary").textContent =
     `${state.meta.parcels.toLocaleString()} parcels · ${state.meta.scorable.toLocaleString()} past the ` +
     `eligibility gate · percentile standardisation · ${state.meta.indicators.length} of ` +
-    `${state.meta.indicators.length + state.meta.measured_only.length} indicators weighted`;
+    `${state.meta.indicators.length + state.meta.measured_only.length} indicators weighted` +
+    (state.meta.scoring_preset ? ` · ${state.meta.scoring_preset.replace(/_/g, " ")} preset` : "");
   if (state.meta.measured_only.length) {
     $("#measured").textContent =
       `${state.meta.measured_only.map((i) => i.label).join(" and ")} ` +

@@ -56,6 +56,8 @@ def _existing(raw_dir: Path, source: str) -> Path | None:
 
 
 def run(args: argparse.Namespace) -> int:
+    # Validate the requested model before fetching large source layers.
+    specs, options, rules = load_indicator_config(args.config, preset=args.preset)
     aoi = load_aoi(
         path=args.aoi_file, layer=args.aoi_layer, bbox=tuple(args.bbox) if args.bbox else None
     )
@@ -103,7 +105,7 @@ def run(args: argparse.Namespace) -> int:
     if protected_path is None:
         print(
             f"\nNo conservation extract at {raw_dir}. The prepare stage needs it to flag "
-            "protected parcels. Widen the AOI to include an FNAI managed area.",
+            "protected parcels. Fetch conservation data successfully, or rerun fetch for this AOI.",
             file=sys.stderr,
         )
         return 1
@@ -157,8 +159,6 @@ def run(args: argparse.Namespace) -> int:
     for note in notes:
         print(f"  {note}")
 
-    specs, options, rules = load_indicator_config(args.config)
-
     enriched, counts = apply_eligibility(
         enriched,
         include=rules.get("dor_uc_include") or None,
@@ -193,11 +193,15 @@ def run(args: argparse.Namespace) -> int:
         enriched, usable, method=method, class_breaks=breaks,
         eligible_column=ELIGIBILITY_COLUMN,
     )
+    if args.preset:
+        scored["scoring_preset"] = args.preset
     scored_path = processed_dir / f"{args.region}_parcel_scored.gpkg"
     scored.to_file(scored_path, driver="GPKG")
 
     ranked = int(scored["priority_score"].notna().sum())
     print(f"  standardisation: {method}")
+    if args.preset:
+        print(f"  weight preset: {args.preset}")
     print("  indicators: " + ", ".join(f"{s.name}(w={s.weight:g})" for s in usable))
     print(f"  {ranked:,} scored of {len(scored):,} -> {scored_path}")
     for label in ("high", "medium", "low"):
@@ -214,7 +218,7 @@ def run(args: argparse.Namespace) -> int:
             write_viewer_files,
         )
 
-        indicators, breaks = load_indicator_metadata(args.config)
+        indicators, breaks = load_indicator_metadata(args.config, preset=args.preset)
         payload = build_payload(
             scored, indicators=indicators, class_breaks=breaks, region=args.region
         )
@@ -254,6 +258,10 @@ def main() -> None:
     parser.add_argument("--parcel-columns", nargs="*", default=[])
     parser.add_argument("--parcel-fields", choices=tuple(FIELD_SETS), default="scoring")
     parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
+    parser.add_argument(
+        "--preset",
+        help="Named weight preset from config/presets.toml (for example: expand_and_connect).",
+    )
     parser.add_argument("--method", choices=("percentile", "minmax", "robust_minmax"))
     parser.add_argument("--min-coverage", type=float, default=0.5)
     parser.add_argument(

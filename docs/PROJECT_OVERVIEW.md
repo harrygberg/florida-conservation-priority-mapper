@@ -20,7 +20,7 @@ ArcGIS layers are queried using the AOI envelope; returned features are then fil
 - `src/florida_mapper/aoi.py` reads an AOI polygon file or validates a WGS84 bounding box.
 - `src/florida_mapper/sources/` contains adapters for parcels, land cover, hydrography, and FNAI conservation lands; `arcgis.py` contains the shared ArcGIS query helper.
 - The fetch command writes AOI-specific GeoPackages and metadata under `data/raw/fetched/<region>/`.
-- The FNAI FLMA source is published as a versioned statewide ZIP. The archive is cached under `data/raw/fetched/_source_cache/`; its features are extracted and locally filtered for each AOI.
+- The FNAI FLMA source is published as a versioned statewide ZIP. The archive is cached under `data/raw/fetched/_source_cache/`; its complete features are extracted and locally filtered for the AOI buffered by 20 km. Parcel selection remains on the original AOI.
 - ArcGIS layers are queried again every time the fetch command runs. There is not yet a freshness check for existing AOI outputs. A cache check and a `--force` refresh option are planned.
 - `src/florida_mapper/__main__.py` parses processing options, calls `prepare_parcels`, writes the output GeoPackage, and prints summary counts. The geometry repair, reprojection, and parcel/conservation overlap calculations are in `processing.py`.
 - `src/florida_mapper/indicators.py` measures parcel-level land cover, surface water, conservation adjacency, area and land value, and applies use-code and area eligibility rules.

@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import tomllib
 from pathlib import Path
 from typing import Any
 
@@ -18,7 +17,7 @@ import geopandas as gpd
 import pandas as pd
 
 from .paths import project_path
-from .scoring import SCORE_COLUMN
+from .scoring import SCORE_COLUMN, load_indicator_config
 
 DEFAULT_CONFIG = project_path("config", "indicators.toml")
 DEFAULT_OUTPUT_DIR = project_path("viewer", "data")
@@ -59,20 +58,22 @@ def _clean(value: Any) -> Any:
     return value
 
 
-def load_indicator_metadata(config_path: Path) -> tuple[list[dict], tuple[float, float]]:
+def load_indicator_metadata(
+    config_path: Path, *, preset: str | None = None
+) -> tuple[list[dict], tuple[float, float]]:
     """Read indicator names, weights and descriptions from the pipeline's own config."""
-    document = tomllib.loads(config_path.read_text(encoding="utf-8"))
+    specs, options, _ = load_indicator_config(config_path, preset=preset)
     indicators = [
         {
-            "name": entry.get("name", ""),
-            "label": INDICATOR_LABELS.get(entry.get("name", ""), entry.get("name", "")),
-            "weight": float(entry.get("weight", 1.0)),
-            "direction": entry.get("direction", "higher"),
-            "description": entry.get("description", ""),
+            "name": spec.name,
+            "label": INDICATOR_LABELS.get(spec.name, spec.name),
+            "weight": float(spec.weight),
+            "direction": spec.direction,
+            "description": spec.description,
         }
-        for entry in document.get("indicator", [])
+        for spec in specs
     ]
-    breaks = document.get("scoring", {}).get("class_breaks", [0.2, 0.5])
+    breaks = options.get("class_breaks", [0.2, 0.5])
     return indicators, (float(breaks[0]), float(breaks[1]))
 
 
@@ -131,10 +132,12 @@ def build_payload(
 
     minx, miny, maxx, maxy = working.total_bounds
     scored_rows = int(parcels[SCORE_COLUMN].notna().sum()) if SCORE_COLUMN in parcels else 0
+    preset_values = parcels.get("scoring_preset", pd.Series(dtype=object)).dropna()
     return {
         "type": "FeatureCollection",
         "metadata": {
             "region": region,
+            "scoring_preset": str(preset_values.iloc[0]) if not preset_values.empty else None,
             "parcels": len(working),
             "scorable": scored_rows,
             "indicators": scorable,
@@ -198,6 +201,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--parcels", type=Path, required=True, help="A *_parcel_scored.gpkg")
     parser.add_argument("--layer", default=None, help="Layer name; defaults to the file stem")
     parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
+    parser.add_argument("--preset", help="Named weight preset from config/presets.toml.")
     parser.add_argument("--output", type=Path, default=None)
     parser.add_argument("--simplify-m", type=float, default=4.0)
     args = parser.parse_args(argv)
@@ -210,7 +214,12 @@ def main(argv: list[str] | None = None) -> int:
             break
 
     parcels = gpd.read_file(args.parcels, layer=layer)
-    indicators, class_breaks = load_indicator_metadata(args.config)
+    preset = args.preset
+    if preset is None and "scoring_preset" in parcels.columns:
+        stored = parcels["scoring_preset"].dropna()
+        if not stored.empty:
+            preset = str(stored.iloc[0])
+    indicators, class_breaks = load_indicator_metadata(args.config, preset=preset)
     payload = build_payload(
         parcels,
         indicators=indicators,

@@ -23,6 +23,8 @@ import pandas as pd
 import pyogrio
 from pyproj import CRS, Transformer
 
+from .aoi import CONNECTIVITY_SEARCH_RADIUS_M
+
 ROW_ID = "analysis_row_id"
 AREA_COLUMN = "parcel_area_sq_m"
 
@@ -40,9 +42,8 @@ FLUCCS_LEVEL1_GROUPS: dict[int, str] = {
     9000: "other",        # SPECIAL CLASSIFICATIONS
 }
 
-# Wetlands count as natural cover as well as being reported on their own, because they are
-# both habitat and the flood-resilience signal. Keep the two uses separate when weighting.
-NATURAL_GROUPS = ("natural", "wetland")
+# Keep natural cover and wetland measures mutually exclusive.
+NATURAL_GROUPS = ("natural",)
 
 LANDCOVER_RATIO_COLUMNS = (
     "lc_natural_ratio",
@@ -60,14 +61,27 @@ def _read_clipped(
     layer: str | None,
     target: gpd.GeoDataFrame,
     columns: list[str] | None = None,
+    buffer_m: float = 0.0,
 ) -> gpd.GeoDataFrame:
-    """Read a source layer limited to the target extent, repaired and reprojected."""
+    """Read a source layer limited to the target extent, optionally expanded in metres."""
     info = pyogrio.read_info(source_path, layer=layer)
     if not info["crs"]:
         raise ValueError(f"{Path(source_path).name} must declare a coordinate reference system.")
     source_crs = CRS.from_user_input(info["crs"])
+    target_bounds = target.total_bounds
+    if buffer_m:
+        if buffer_m < 0:
+            raise ValueError("buffer_m must be non-negative.")
+        metres_per_unit = _require_measurable(target)
+        delta = buffer_m / metres_per_unit
+        target_bounds = (
+            target_bounds[0] - delta,
+            target_bounds[1] - delta,
+            target_bounds[2] + delta,
+            target_bounds[3] + delta,
+        )
     bounds = Transformer.from_crs(target.crs, source_crs, always_xy=True).transform_bounds(
-        *target.total_bounds, densify_pts=21
+        *target_bounds, densify_pts=21
     )
 
     read_kwargs: dict[str, object] = {"layer": layer, "bbox": bounds}
@@ -231,7 +245,7 @@ def add_conservation_adjacency(
     protected_path: str | Path,
     *,
     layer: str | None = None,
-    search_radius_m: float = 20_000.0,
+    search_radius_m: float = CONNECTIVITY_SEARCH_RADIUS_M,
 ) -> gpd.GeoDataFrame:
     """Add distance from each parcel to the nearest conservation land.
 
@@ -245,7 +259,9 @@ def add_conservation_adjacency(
     result["distance_to_protected_m"] = np.nan
     result["adjacent_to_protected"] = False
 
-    protected = _read_clipped(protected_path, layer, result, columns=[])
+    protected = _read_clipped(
+        protected_path, layer, result, columns=[], buffer_m=search_radius_m
+    )
     if protected.empty:
         return result
 

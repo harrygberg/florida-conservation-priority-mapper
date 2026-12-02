@@ -7,6 +7,9 @@ from pathlib import Path
 import geopandas as gpd
 from shapely.geometry import box
 
+# Fetch conservation data through the same maximum distance used by the connectivity score.
+CONNECTIVITY_SEARCH_RADIUS_M = 20_000.0
+
 
 def load_aoi(
     *,

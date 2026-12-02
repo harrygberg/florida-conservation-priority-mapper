@@ -26,6 +26,7 @@ import geopandas as gpd
 import pandas as pd
 
 from . import indicators as ind
+from .aoi import CONNECTIVITY_SEARCH_RADIUS_M
 from .indicators import ELIGIBILITY_COLUMN, apply_eligibility
 from .paths import project_path
 from .scoring import available_specs, load_indicator_config, score_parcels
@@ -75,9 +76,16 @@ def build_indicators(
     if protected is not None:
         result = ind.add_conservation_adjacency(result, protected, layer=protected_layer)
         measured = int(result["distance_to_protected_m"].notna().sum())
-        notes.append(
-            f"connectivity: distance measured for {measured:,} of {len(result):,} parcels"
-        )
+        if measured:
+            notes.append(
+                f"connectivity: distance measured for {measured:,} of {len(result):,} parcels "
+                f"within {CONNECTIVITY_SEARCH_RADIUS_M / 1000:g} km"
+            )
+        else:
+            notes.append(
+                "connectivity: no mapped conservation lands within "
+                f"{CONNECTIVITY_SEARCH_RADIUS_M / 1000:g} km; indicator is unmeasured"
+            )
     else:
         notes.append("connectivity: skipped, no --protected supplied")
 
@@ -100,6 +108,10 @@ def main() -> None:
     parser.add_argument("--protected", type=Path)
     parser.add_argument("--protected-layer")
     parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
+    parser.add_argument(
+        "--preset",
+        help="Named weight preset from config/presets.toml (for example: expand_and_connect).",
+    )
     parser.add_argument(
         "--method",
         choices=("percentile", "minmax", "robust_minmax"),
@@ -131,7 +143,7 @@ def main() -> None:
     for note in notes:
         print(f"  {note}")
 
-    specs, options, rules = load_indicator_config(args.config)
+    specs, options, rules = load_indicator_config(args.config, preset=args.preset)
     enriched, counts = apply_eligibility(
         enriched,
         include=rules.get("dor_uc_include") or None,
@@ -173,6 +185,8 @@ def main() -> None:
         enriched, usable, method=method, class_breaks=breaks,
         eligible_column=ELIGIBILITY_COLUMN,
     )
+    if args.preset:
+        scored["scoring_preset"] = args.preset
 
     args.output.parent.mkdir(parents=True, exist_ok=True)
     scored.to_file(args.output, driver="GPKG")
@@ -180,6 +194,8 @@ def main() -> None:
     total = len(scored)
     ranked = int(scored["priority_score"].notna().sum())
     print(f"\nStandardisation: {method}")
+    if args.preset:
+        print(f"Weight preset: {args.preset}")
     print("Indicators: " + ", ".join(f"{s.name}(w={s.weight:g},{s.direction})" for s in usable))
     print(f"Wrote {total:,} parcels to {args.output}")
     print(f"Scored: {ranked:,}; unscored (ineligible or unmeasured): {total - ranked:,}")

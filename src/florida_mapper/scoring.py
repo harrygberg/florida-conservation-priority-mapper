@@ -24,12 +24,14 @@ from __future__ import annotations
 
 import tomllib
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Literal
 
 import numpy as np
 import pandas as pd
+
+from .paths import project_path
 
 StandardisationMethod = Literal["percentile", "minmax", "robust_minmax"]
 Direction = Literal["higher", "lower"]
@@ -202,6 +204,9 @@ def _classify(score: pd.Series, low_break: float, high_break: float) -> pd.Serie
 
 def load_indicator_config(
     path: str | Path,
+    *,
+    preset: str | None = None,
+    presets_path: str | Path | None = None,
 ) -> tuple[list[IndicatorSpec], dict[str, object], dict[str, object]]:
     """Read indicator specifications, scoring options and eligibility rules from a TOML file.
 
@@ -235,6 +240,41 @@ def load_indicator_config(
                 description=str(entry.get("description", "")),
             )
         )
+
+    if preset is not None:
+        preset_file = Path(presets_path) if presets_path is not None else project_path(
+            "config", "presets.toml"
+        )
+        with open(preset_file, "rb") as handle:
+            preset_document = tomllib.load(handle)
+        presets = preset_document.get("presets", {})
+        if preset not in presets:
+            available = ", ".join(sorted(presets)) or "none"
+            raise ValueError(f"Unknown weight preset {preset!r}; available presets: {available}.")
+        weights = presets[preset].get("weights", {})
+        expected = {spec.name for spec in specs}
+        supplied = set(weights)
+        if supplied != expected:
+            missing = sorted(expected - supplied)
+            extra = sorted(supplied - expected)
+            raise ValueError(
+                f"Preset {preset!r} must define every indicator weight; "
+                f"missing={missing}, unknown={extra}."
+            )
+        updated_specs: list[IndicatorSpec] = []
+        for spec in specs:
+            try:
+                weight = float(weights[spec.name])
+            except (TypeError, ValueError) as exc:
+                raise ValueError(
+                    f"Preset {preset!r} has an invalid weight for {spec.name!r}."
+                ) from exc
+            if not np.isfinite(weight) or weight < 0:
+                raise ValueError(
+                    f"Preset {preset!r} weight for {spec.name!r} must be finite and non-negative."
+                )
+            updated_specs.append(replace(spec, weight=weight))
+        specs = updated_specs
 
     options = dict(document.get("scoring", {}))
     eligibility = dict(document.get("eligibility", {}))

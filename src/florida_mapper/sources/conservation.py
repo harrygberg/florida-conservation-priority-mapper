@@ -113,13 +113,12 @@ def fetch_fnai_flma(
             layer=layer,
             bbox=tuple(aoi_source.total_bounds),
         )
-        if source_subset.empty:
-            raise ValueError("No FNAI conservation-land features were found near the AOI.")
+        # An empty subset is a valid result. Retain its source schema and CRS so downstream
+        # code can distinguish no mapped lands here from a failed or unreadable source.
         aoi_source_union = aoi_source.geometry.make_valid().union_all()
         valid_geometry = source_subset.geometry.make_valid()
         source_subset = source_subset.loc[valid_geometry.intersects(aoi_source_union)].copy()
-        if source_subset.empty:
-            raise ValueError("No FNAI conservation-land features intersect the selected AOI.")
+        # Keep the empty frame; the output GeoPackage records a successful zero-feature fetch.
         output = source_subset.to_crs("EPSG:4326")
         output.geometry = output.geometry.map(
             lambda geometry: MultiPolygon([geometry])
@@ -130,7 +129,13 @@ def fetch_fnai_flma(
         temporary_output = output_path.with_name(f".{output_path.stem}.tmp.gpkg")
         if temporary_output.exists():
             temporary_output.unlink()
-        output.to_file(temporary_output, layer="fnai_flma", driver="GPKG", index=False)
+        output.to_file(
+            temporary_output,
+            layer="fnai_flma",
+            driver="GPKG",
+            index=False,
+            geometry_type="MultiPolygon",
+        )
         os.replace(temporary_output, output_path)
 
     metadata = {
@@ -142,7 +147,10 @@ def fetch_fnai_flma(
         "feature_count": len(output),
         "source_crs": str(source_crs),
         "output_crs": "EPSG:4326",
-        "selection": "Complete FLMA features intersecting the AOI; geometries are not cut at the AOI boundary.",
+        "selection": (
+            "Complete FLMA features intersecting the supplied AOI geometry; "
+            "geometries are not cut at its boundary."
+        ),
         "citation": f"Florida Natural Areas Inventory. Florida Conservation Lands, {Path(archive_url).stem.removeprefix('flma_')}.",
         "terms_note": "Use and cite FNAI data under the publisher's current terms.",
     }

@@ -1,0 +1,19 @@
+# Named weight sets. Indicator definitions, standardisation settings, and eligibility
+# remain in indicators.toml; each preset supplies one explicit weight for every indicator.
+
+[presets.expand_and_connect]
+label = "Expand and Connect Conservation Lands"
+description = "Favor parcels that adjoin or lie near existing conservation lands, with a secondary emphasis on larger additions."
+
+[presets.expand_and_connect.weights]
+# Connectivity is the primary objective: closer to existing conservation land scores higher.
+connectivity = 2.0
+# Favor larger parcels as potentially larger, more contiguous additions.
+size = 1.5
+# Keep habitat indicators meaningful without allowing either to dominate this preset.
+natural_cover = 1.0
+wetland = 1.0
+# Lower assessed land value per acre scores higher; requires the scoring parcel fields.
+land_cost = 1.0
+# Disabled until the role of open water in this goal is decided.
+surface_water = 0.0

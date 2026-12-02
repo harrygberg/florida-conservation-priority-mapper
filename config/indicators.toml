@@ -34,7 +34,7 @@ name = "natural_cover"
 column = "lc_natural_ratio"
 direction = "higher"
 weight = 1.0
-description = "Share of the parcel in natural land cover (rangeland, upland forest, wetlands)"
+description = "Share of the parcel in rangeland and upland forest; wetlands are separate"
 
 # ---------------------------------------------------------------- climate and flood resilience
 [[indicator]]

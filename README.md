@@ -95,7 +95,8 @@ the first stage that cannot produce what the next one needs.
 uv run python -m florida_mapper.pipeline \
   --bbox -82.38 28.07 -82.36 28.08 \
   --region tampa_test \
-  --target-crs EPSG:6439
+  --target-crs EPSG:6439 \
+  --preset expand_and_connect
 ```
 
 It writes `data/processed/<region>_parcel_review.gpkg`,
@@ -120,12 +121,16 @@ that the FNAI page still publishes a versioned archive, and that the output dire
 writable with room for the statewide download. It exits non-zero if any check fails, naming
 the source and what to do, rather than failing part-way through a long fetch.
 
-A source with no features in the AOI is a failure rather than a warning: the fetch writes no
-GeoPackage for it, and a missing conservation extract makes the preparation step impossible.
+An ArcGIS source with no features in the AOI is a failure. FNAI conservation is a special case:
+no mapped lands within the AOI's 20 km search buffer produces a valid empty GeoPackage, and
+the pipeline can continue without a connectivity measurement. A real fetch error still fails
+preflight or the fetch stage.
 
 ### Scoring
 
-Indicator definitions, direction and weights live in `config/indicators.toml`; see
+Indicator definitions and default weights live in `config/indicators.toml`; the named
+`expand_and_connect` preset lives in `config/presets.toml` and is selected with `--preset`.
+See
 [docs/SCORING.md](docs/SCORING.md) for the standardisation method, how missing data is handled,
 and what validation does and does not establish.
 
@@ -142,7 +147,7 @@ uv run python -m florida_mapper.fetch \
   --sources parcels landcover hydrography conservation
 ```
 
-The command saves each extract under `data/raw/fetched/tampa_smoke_test/`. For a more realistic test, pass an independently sourced county polygon with `--aoi-file path/to/counties.gpkg --aoi-layer counties --region hillsborough`. The DEP land-cover, DEP FHD 24K Area, and statewide parcel services are spatially queried. FNAI publishes FLMA as a downloadable archive rather than an AOI query service, so the fetcher downloads the current archive once into `data/raw/fetched/_source_cache/` and locally subsets complete intersecting features for each region. That source archive is statewide even for a small AOI; versioned filenames let a later FNAI release be cached separately.
+The command saves each extract under `data/raw/fetched/tampa_smoke_test/`. For a more realistic test, pass an independently sourced county polygon with `--aoi-file path/to/counties.gpkg --aoi-layer counties --region hillsborough`. The DEP land-cover, DEP FHD 24K Area, and statewide parcel services are spatially queried. FNAI publishes FLMA as a downloadable archive rather than an AOI query service, so the fetcher downloads the current archive once into `data/raw/fetched/_source_cache/` and locally subsets complete features intersecting an AOI buffered by 20 km. That source archive is statewide even for a small AOI; versioned filenames let a later FNAI release be cached separately. Parcel selection and other source queries still use the exact AOI.
 
 For statewide work, repeat the same command county by county, using one county polygon and a distinct `--region` each time. This bounds each request and gives the later pipeline a county-sized unit of work. The fetch command retrieves source data only; indicators and scoring run in the pipeline. DEP describes the [statewide land-use/land-cover layer](https://geodata.dep.state.fl.us/datasets/FDEP::statewide-land-use-land-cover/about) and [Florida Hydrography Dataset](https://floridadep.gov/dear/watershed-services-program/content/about-florida-hydrography-dataset); the [FNAI GIS data page](https://www.fnai.org/publications/gis-data) publishes Florida Conservation Lands; and the parcel service is published through [Florida's cadastral GIS data service](https://floridarevenue.com/property/Pages/DataPortal_RequestAssessmentRollGISData.aspx).
 

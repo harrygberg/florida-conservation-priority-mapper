@@ -3,7 +3,7 @@
 This document covers step 5 of the project overview: indicator direction, standardisation, and
 configurable weights. The implementation is in `src/florida_mapper/indicators.py` (measurement)
 and `src/florida_mapper/scoring.py` (standardisation and combination), configured by
-`config/indicators.toml`.
+`config/indicators.toml` and named weights in `config/presets.toml`.
 
 ## The model
 
@@ -38,7 +38,8 @@ uv run python -m florida_mapper.score \
   --hydrography data/raw/fetched/<region>/fhd_24k_areas.gpkg \
   --protected data/raw/fetched/<region>/fnai_flma.gpkg \
   --protected-layer fnai_flma \
-  --output data/processed/<region>_parcel_scored.gpkg
+  --output data/processed/<region>_parcel_scored.gpkg \
+  --preset expand_and_connect
 ```
 
 Every source argument is optional. Indicators whose source is absent are skipped, and indicators
@@ -82,7 +83,7 @@ standardisation itself, so those require a pipeline run.
 
 | Indicator | Column | Direction | Source |
 |---|---|---|---|
-| Natural cover | `lc_natural_ratio` | higher | FLUCCS level 1: rangeland, upland forest, wetlands |
+| Natural cover | `lc_natural_ratio` | higher | FLUCCS level 1: rangeland and upland forest |
 | Wetland | `lc_wetland_ratio` | higher | FLUCCS level 1 code 6000 |
 | Connectivity | `distance_to_protected_m` | **lower** | Distance to nearest FNAI managed area |
 | Size | `parcel_area_acres` | higher | Projected parcel area |
@@ -109,14 +110,28 @@ Level-1 codes are grouped before measuring area shares:
 | 3000 | Rangeland | natural |
 | 4000 | Upland forests | natural |
 | 5000 | Water | water |
-| 6000 | Wetlands | natural + wetland |
+| 6000 | Wetlands | wetland only |
 | 7000 | Barren land | other |
 | 8000 | Transportation, communication, utilities | developed |
 | 9000 | Special classifications | other |
 | null or unmapped | — | unclassified |
 
-Wetlands are counted as natural cover and reported separately, because they serve both the
-habitat indicator and the flood-resilience one. Weight them with that overlap in mind.
+Wetlands are reported separately and do not contribute to natural cover. This prevents a wetland
+parcel from receiving two signals from the same mapped land-cover area.
+
+## Named preset: Expand and Connect Conservation Lands
+
+`config/presets.toml` defines the first named weighting preset. Select it in the scoring command
+with `--preset expand_and_connect`. The preset weights connectivity at 2.0, parcel size at 1.5,
+natural cover, wetland, and assessed land cost at 1.0 each, and surface water at 0.0. After
+normalisation, these are approximately 30.8%, 23.1%, 15.4%, 15.4%, 15.4%, and 0% of total weight.
+Land cost uses assessed land value per acre (`LND_VAL` divided by acres), so lower assessed cost
+scores higher; it is not a market sale price. Fetch parcels with `--parcel-fields scoring` (the
+full pipeline default) to request `LND_VAL`.
+
+The pipeline records the selected preset in the scored layer and static viewer export. The
+standalone viewer uses those weights as its starting point and allows slider changes for
+exploration.
 
 ## Standardisation
 

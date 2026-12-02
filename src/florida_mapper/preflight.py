@@ -2,7 +2,7 @@
 
 Every check here costs one small HTTP request or a local filesystem call. The expensive part
 of a fetch is paging thousands of features; by then a missing service, a renamed field or an
-AOI that simply contains no conservation land has already wasted the run. Each check reports
+AOI whose surrounding connectivity area has no conservation land can still be analyzed. Each check reports
 which source failed and what to do about it, rather than surfacing as a traceback part-way
 through.
 
@@ -21,7 +21,6 @@ Three statuses:
 from __future__ import annotations
 
 import argparse
-import re
 import shutil
 import sys
 from collections.abc import Sequence
@@ -32,6 +31,7 @@ import geopandas as gpd
 import requests
 
 from .aoi import load_aoi
+from .sources.arcgis import _request_json
 from .sources.conservation import FNAI_DATA_PAGE, _latest_flma_url
 from .sources.hydrography import FHD_24K_AREA_URL
 from .sources.landcover import LANDCOVER_LAYER_URL
@@ -70,10 +70,28 @@ def _brief(error: Exception | str) -> str:
     constructors. The innermost quoted message is almost always the useful part
     ("Tunnel connection failed: 403 ...", "Name or service not known").
     """
-    text = " ".join(str(error).split())
-    quoted = re.findall(r"'([^']{12,})'", text)
-    if quoted:
-        text = quoted[-1]
+    if isinstance(error, requests.HTTPError) and error.response is not None:
+        response = error.response
+        text = f"HTTP {response.status_code}"
+        try:
+            payload = response.json()
+        except requests.exceptions.JSONDecodeError:
+            payload = None
+        if isinstance(payload, dict) and "error" in payload:
+            service_error = payload["error"]
+            text += f": {service_error.get('message', 'ArcGIS request failed')}"
+            details = service_error.get("details")
+            if details:
+                text += f" ({'; '.join(details)})"
+        else:
+            text += f": {response.reason or 'request failed'}"
+    else:
+        text = " ".join(str(error).split())
+        # Do not select quoted text blindly: requests quotes hostnames, hiding the cause.
+        if "Caused by:" in text:
+            text = text.rsplit("Caused by:", 1)[-1].strip(" )")
+        elif "ArcGIS request failed after retries:" in text:
+            text = text.split("ArcGIS request failed after retries:", 1)[-1].strip()
     return text if len(text) <= MAX_ERROR_CHARS else text[: MAX_ERROR_CHARS - 1] + "\u2026"
 
 
@@ -145,7 +163,9 @@ def check_arcgis_source(
 
     if bounds is not None:
         try:
-            payload = _get_json(
+            # Retry temporary ArcGIS/network errors and send envelope JSON as POST form data,
+            # matching the feature fetcher's query path.
+            payload = _request_json(
                 f"{layer_url.rstrip('/')}/query",
                 {
                     "where": "1=1",
@@ -159,6 +179,7 @@ def check_arcgis_source(
                     "returnCountOnly": "true",
                     "f": "json",
                 },
+                method="POST",
             )
         except Exception as exc:  # noqa: BLE001 - treat a failed count as a failed source.
             results.append(CheckResult(f"{name}: AOI", "fail", f"count query failed: {_brief(exc)}"))
