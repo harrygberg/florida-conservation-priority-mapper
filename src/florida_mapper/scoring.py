@@ -184,7 +184,9 @@ def score_parcels(
 
 def _classify(score: pd.Series, low_break: float, high_break: float) -> pd.Series:
     """Label scored parcels high/medium/low by position within the scored set."""
-    labels = pd.Series(pd.NA, index=score.index, dtype="object")
+    # A typed string column, not object: an object column holding pd.NA is written to a
+    # GeoPackage as the text '<NA>', so unscored parcels would not read back as NULL.
+    labels = pd.Series(pd.NA, index=score.index, dtype="string")
     present = score.notna()
     if not present.any():
         return labels

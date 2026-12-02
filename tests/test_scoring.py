@@ -170,6 +170,33 @@ def test_ineligible_parcels_are_excluded_and_do_not_stretch_the_scale():
     assert scored.loc[2, "priority_score"] == 1.0
 
 
+def test_unscored_parcels_are_written_with_a_null_class_not_the_text_na(tmp_path):
+    """Regression: the GeoPackage held the string '<NA>' for every ineligible parcel.
+
+    The class column mixed strings with pd.NA in an object column, which the writer
+    stringified, so ``priority_class IS NULL`` matched nothing in a GIS.
+    """
+    import sqlite3
+
+    import geopandas as gpd
+    from shapely.geometry import Point
+
+    parcels = gpd.GeoDataFrame(
+        {"a": [1.0, 2.0, 3.0, 4.0], "eligible_for_review": [True, False, True, True]},
+        geometry=[Point(i, i) for i in range(4)],
+        crs="EPSG:4326",
+    )
+    scored = score_parcels(parcels, [IndicatorSpec("a", "a")])
+    path = tmp_path / "scored.gpkg"
+    scored.to_file(path, layer="scored", driver="GPKG")
+
+    with sqlite3.connect(path) as db:
+        stored = dict(db.execute("select fid, priority_class from scored").fetchall())
+    # fid is 1-based in write order, so the ineligible second parcel is fid 2.
+    assert stored[2] is None, stored
+    assert sorted(v for v in stored.values() if v is not None) == ["high", "low", "medium"]
+
+
 def test_classes_split_by_position_in_the_scored_set():
     df = frame(a=list(range(100, 0, -1)))
     scored = score_parcels(df, [IndicatorSpec("a", "a")], class_breaks=(0.2, 0.5))
