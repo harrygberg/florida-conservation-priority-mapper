@@ -302,6 +302,48 @@ acres (median 0.19), yet only 5 of the top 50 ranked parcels were, because `size
 The top 50 were 28 grazing, 9 vacant residential, 8 acreage and 5 timber or cropland. Setting
 `min_acres` would tidy the remainder but the ranking was already sensible without it.
 
+## Observed behaviour, refreshed run
+
+Hillsborough River AOI, 2026-12-02, after the wetland change, the 20 km conservation buffer
+(50 conservation features) and with `--preset expand_and_connect`: 1,538 parcels, 1,074
+eligible and scored, 215 / 322 / 537. Scores run from 0.165 to 0.934; High starts at 0.626
+and Medium at 0.473.
+
+**Percentile size rewards small lots in a pool of small lots.** Percentile measures a parcel's
+rank among the eligible parcels, not its acreage. Half the eligible parcels are under 0.19 acres
+and three quarters under 0.23, mostly vacant residential (`DOR_UC` 000), so a quarter-acre lot
+ranks above most of the pool on size:
+
+| Acres | 0.14 | 0.2 | 0.5 | 5 | 40 | 650 |
+|---|---|---|---|---|---|---|
+| `std_size`, percentile (current) | 0.16 | 0.57 | 0.88 | 0.91 | 0.98 | 1.00 |
+| `robust_minmax` | 0.00 | 0.01 | 0.03 | 0.40 | 1.00 | 1.00 |
+| min-max of log(acres) | 0.33 | 0.35 | 0.42 | 0.61 | 0.78 | 1.00 |
+| percentile with `min_acres = 5` (93 eligible) | - | - | - | 0.00 | 0.73 | 0.98 |
+
+Raising a weight pulls every score toward that indicator's standardised value, so a lot whose
+`std_size` is above its current score gains score when the size weight rises. Moving size
+from 1.5 to 3.0 in the preset raised the 616 eligible parcels of 0.15-0.25 acres from a mean of
+0.475 to 0.484 and lowered those under 0.15 acres from 0.368 to 0.320. Rank, which is what
+the classes use, still moves the expected way: parcels over 40 acres went from a mean rank of
+34 to 30, and the 0.15-0.25 acre lots held 47 High places before and 37 after. This is visible
+in the viewer as small residential lots' scores ticking up when the size slider moves right.
+
+So percentile keeps size separable when parcels cluster at 640 acres, but in an AOI dominated by
+small lots it compresses the gap between a half-acre lot and a ranch to 0.88 against 1.00.
+123 of the 215 High parcels are under 5 acres, although none of the top 25 is. An area floor
+removes the lots; `robust_minmax` or a log scale keeps them but restores magnitude, and a
+per-indicator method would need a change to `scoring.py`, which today applies one method to
+every indicator. Revisit the "area floor mattered less than expected" finding above with
+these figures.
+
+**The two weight sets agree at the very top.** Default and Expand and Connect select the same
+25 parcels in a different order (8 of the top 10 shared, 40 of the top 50); 178 of 1,074
+parcels change class between them. Size stays influential even at weight 0, since the largest
+tracts also rank well on land cost and natural cover: with size at 0 the top 25's median is
+still 212 acres. Setting connectivity to 0 swaps 6 of the top 25, and setting size and
+connectivity both to 0 swaps 9 and drops the top 25's median from 212 to 25 acres.
+
 ## Validation
 
 There is no ground truth and no fitted parameter, so there is no accuracy metric. Two checks

@@ -115,10 +115,11 @@ The suite now passes: 82 passed, 2 skipped (the two Node tests).
 
 ### Decisions for the subject-matter lead
 
-- The eligibility use codes and area floor. `min_acres` is 0, and 981 of 1,074 eligible parcels in the test AOI are under 5 acres.
+- The eligibility use codes and area floor. `min_acres` is 0, and 981 of 1,074 eligible parcels in the test AOI are under 5 acres; 123 of the 215 High parcels are. Because size is standardised by percentile, a quarter-acre lot outranks most of that pool on size (0.57 at 0.2 acres, 0.88 at 0.5, 1.00 at 650), so raising the size weight lifts small lots' scores. Options and figures are in SCORING.md, "Observed behaviour, refreshed run": an area floor, `robust_minmax`, or a log scale for size (the last needs a per-indicator method in `scoring.py`).
 - `surface_water`: its direction, which FHD layer (5, 6 or 4), and a missing-data rule before it is weighted.
 - Developed parcels outscoring agricultural ones (see SCORING.md); `lc_developed_ratio` with `direction = "lower"` is a candidate.
 - The `land_cost` comment in `config/indicators.toml` says the default parcel fetch does not request `LND_VAL`; the pipeline does, and the preset weights it. The viewer's Default button uses `indicators.toml`'s weights, so it shows land cost at 0.
-- The "Observed behaviour, first real run" figures in SCORING.md predate the wetland change.
+- The "Observed behaviour, first real run" figures in SCORING.md predate the wetland change; "Observed behaviour, refreshed run" has the current figures.
+- In the test AOI, Default and Expand and Connect select the same top 25 parcels in a different order (178 parcels change class). Whether the preset should separate more sharply is a weighting question.
 - Everything has been validated on one AOI.
 
