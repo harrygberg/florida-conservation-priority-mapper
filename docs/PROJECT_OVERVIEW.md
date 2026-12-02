@@ -29,7 +29,7 @@ ArcGIS layers are queried using the AOI envelope; returned features are then fil
 - `src/florida_mapper/pipeline.py` runs preflight, fetch, preparation, scoring and export as one command, stopping at the first stage that cannot supply the next.
 - `src/florida_mapper/export_viewer.py` writes the viewer's GeoJSON, plus a standalone `viewer/<region>.html` with the data inlined for use without a server. The pipeline's export stage calls the same writer, so the two files always come from one payload. Parcel identity in the export is `analysis_row_id`, which is unique within a run; `PARCEL_ID` is not, and is carried only as a label.
 - `src/florida_mapper/server.py` serves `viewer/` on `127.0.0.1:8000`. FastAPI is an optional extra that adds a small JSON API; without it the same command falls back to `http.server`. The server does not score, and a test asserts it imports nothing from the scoring modules.
-- `viewer/` is the frontend: hand-written `index.html`, `style.css` and `app.js`, with MapLibre GL vendored under `viewer/vendor/` so an unreachable CDN cannot break it. It re-weights indicators in the browser and is indicator-agnostic, building its panels from whatever `std_*` columns the export carries.
+- `viewer/` is the frontend: hand-written `index.html`, `style.css` and `app.js`, with MapLibre GL vendored under `viewer/vendor/` so an unreachable CDN cannot break it. It re-weights indicators in the browser and is indicator-agnostic, building its panels from whatever `std_*` columns the export carries. The pipeline standardises every measurable indicator whatever its weight, and the export carries every preset and the standardisation method, so the viewer switches presets live; it lists the top 25 parcels and pins the selected parcel's breakdown above them.
 - No county-boundary dataset is included. Supply one yourself for a county run, or use a bbox for a small test. Raw downloads and generated outputs are ignored by Git.
 
 ## Command-line entry points
@@ -86,35 +86,39 @@ The viewer displays an export; it does not select or fetch an area of interest i
 
 ## Known issues
 
-Recorded 2026-12-02, at commit `d30334b` (the `expand_and_connect` preset).
+Recorded 2026-12-02, at commit `d30334b` (the `expand_and_connect` preset); updated the same day after the demo preparation.
 
 ### Failing tests
 
-- `tests/test_indicators.py::test_partial_coverage_is_used_when_the_threshold_allows_it` still expects wetlands to count as natural cover (0.3). `d30334b` deliberately made the two exclusive, so the expectation and its comment need updating to 0.0; the code is right.
-- `tests/test_scoring.py::test_brief_extracts_the_innermost_cause` catches a real regression. The `_brief` rewrite in `preflight.py` no longer extracts the innermost cause of a nested proxy error, so preflight prints a truncated `...Unable to connect to p...` instead of `Tunnel connection failed: 403 host is not on the allow list`.
+- ~~`tests/test_indicators.py::test_partial_coverage_is_used_when_the_threshold_allows_it` expected wetlands to count as natural cover.~~ Fixed: it now expects 0.0, matching `d30334b`'s deliberate split.
+- ~~`tests/test_scoring.py::test_brief_extracts_the_innermost_cause` caught a real regression in `_brief`.~~ Fixed: `_brief` looked for `Caused by:` with a colon, which requests never writes. It now reads the nested constructor messages after `Caused by` and keeps the innermost, while keeping Harrison's HTTPError and ArcGIS-retry handling. Tests cover the proxy case, a DNS failure that quotes the hostname, and an ArcGIS error body.
+
+The suite now passes: 82 passed, 2 skipped (the two Node tests).
 
 ### Generated outputs on the development machine
 
-The Hillsborough River outputs in `data/processed/` and `viewer/` predate `d30334b`: they use the old natural-cover rule, conservation land fetched inside the AOI only (3 features), and no preset. Refresh them with the two commands under "Refresh the data" in the README. A rehearsal of those commands on 2026-12-02 fetched 50 conservation features and scored 1,074 parcels on five weighted indicators (215 / 322 / 537), and the viewer's scoring matched the pipeline exactly.
+~~The Hillsborough River outputs predated `d30334b`.~~ Refreshed on 2026-12-02 with the two commands under "Refresh the data" in the README: 50 conservation features; 1,538 parcels, 1,074 eligible and scored on five weighted indicators with `--preset expand_and_connect` (215 / 322 / 537). Surface water is standardised too, at weight 0. The pipeline's scores equal `score_parcels` at the preset's weights exactly. In a browser, the viewer's scoring matched `score_parcels` for both presets and four custom weight sets: max score difference 0, zero class mismatches, 215 / 322 / 537 each time.
 
 ### Open findings from the 2026-12-01 audit (not fixed)
 
-- Surface water has no coverage column: a parcel no FHD feature reaches records 0, which reads as measured "no water". Inert while its weight is 0.
+- Surface water has no coverage column: a parcel no FHD feature reaches records 0, which reads as measured "no water". Every preset still weights it 0, but the viewer now offers it as a slider (at "off"), so a user can weight it on screen and this caveat then applies.
 - `score_weight_coverage` counts only the indicators that survived the run. An indicator dropped whole -- for example connectivity when no conservation land lies within 20 km, now a valid empty result -- still leaves every parcel at 100% coverage.
 - A failed fetch leaves the previous extract for that region in place, and the pipeline uses it.
-- Preflight approximates: it estimates requests at `maxRecordCount` though the fetch batches at 500 (reports 1 request, makes 4), and counts features by envelope (1,654 parcels counted, 1,538 kept; the 116 lie 0.7-84 m outside the AOI). Its `--output-root` default is relative to the working directory, and its module docstring's second sentence no longer reads correctly after `d30334b`.
-- The pipeline does not run `score.py`'s warning for an indicator with one value, and with every weight at zero it reports "No configured indicator could be measured".
-- Viewer text: the summary always says "percentile standardisation"; with a single measured-only indicator the note reads "is measured but carry"; "Reset to the selected preset" shows even when no preset was used; an eligible parcel whose measured indicators are all weighted zero renders as "Failed eligibility".
+- Preflight approximates: it estimates requests at `maxRecordCount` though the fetch batches at 500 (reports 1 request, makes 4), and counts features by envelope (1,654 parcels counted, 1,538 kept; the 116 lie 0.7-84 m outside the AOI). Its `--output-root` default is relative to the working directory. (~~Its module docstring's second sentence~~ is fixed.)
+- ~~The pipeline does not run `score.py`'s warning for an indicator with one value, and with every weight at zero it reports "No configured indicator could be measured".~~ Fixed: both commands share the warning, and an all-zero configuration says so by name.
+- ~~Viewer text: the summary always said "percentile standardisation"; the measured-only note read "is measured but carry"; "Reset to the selected preset" showed even when no preset was used; an eligible parcel whose measured indicators are all weighted zero rendered as "Failed eligibility".~~ Fixed: the method comes from the export; the note now names indicators with no values in the area with correct agreement; Reset appears only for custom weights and names the preset it returns to; such parcels show as "Not scored at these weights". Also fixed: sliders were rebuilt on every input event, which could drop a drag part-way.
+- `indicators_scored` now counts only indicators with a positive weight (the pipeline passes weight-0 ones for the viewer). Scores, contributions and coverage are unchanged.
+- The export's `measured_only` key is now `unavailable` (configured indicators with no values in this run). The viewer still reads the old key from older exports.
 - `tests/test_server.py`'s no-scoring guard checks imports from `scoring`, `indicators` and `processing`, not `score` or `export_viewer`.
 - `processing.py` has two pre-existing ruff findings (I001, UP035), left alone deliberately.
-- Node.js is not installed on the development machine, so the viewer-agreement tests skip there; the agreement was checked in a browser instead.
+- Node.js is not installed on the development machine, so the viewer-agreement tests skip there; the agreement was checked in a browser instead. `viewer/verify_scoring.mjs` (now takes an optional weights file) and `viewer/render_check.mjs` (now checks 25 rows, the preset buttons, and selecting and clearing a parcel) were updated for the new viewer but have not been run under Node.
 
 ### Decisions for the subject-matter lead
 
 - The eligibility use codes and area floor. `min_acres` is 0, and 981 of 1,074 eligible parcels in the test AOI are under 5 acres.
 - `surface_water`: its direction, which FHD layer (5, 6 or 4), and a missing-data rule before it is weighted.
 - Developed parcels outscoring agricultural ones (see SCORING.md); `lc_developed_ratio` with `direction = "lower"` is a candidate.
-- The `land_cost` comment in `config/indicators.toml` says the default parcel fetch does not request `LND_VAL`; the pipeline does, and the preset weights it.
+- The `land_cost` comment in `config/indicators.toml` says the default parcel fetch does not request `LND_VAL`; the pipeline does, and the preset weights it. The viewer's Default button uses `indicators.toml`'s weights, so it shows land cost at 0.
 - The "Observed behaviour, first real run" figures in SCORING.md predate the wetland change.
 - Everything has been validated on one AOI.
 

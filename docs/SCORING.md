@@ -53,8 +53,9 @@ area of interest and on each indicator's direction -- not on the weights. Weight
 the final aggregation step.
 
 That split is what lets the browser viewer move weights live. The pipeline writes the
-standardised values into the output as `std_<indicator>` columns, the export carries them, and
-the viewer recomputes
+standardised values into the output as `std_<indicator>` columns -- for every indicator that
+has values, including those at weight 0 in the run, so any preset can be applied later -- the
+export carries them, and the viewer recomputes
 
 ```
 score = Σ(wᵢ · std_i) / Σwᵢ
@@ -63,11 +64,17 @@ score = Σ(wᵢ · std_i) / Σwᵢ
 with the weights set on screen. Nothing is refetched and nothing is re-standardised, so the
 result is identical to running the pipeline at those weights.
 
+An indicator at weight 0 contributes nothing: it is left out of both sums, its contribution
+column is 0, and it does not count toward `indicators_scored`. So the pipeline's scores are
+exactly those of `score_parcels` given only the weighted indicators.
+
 Because that is a second implementation of the rules in `scoring.py`, it is tested rather than
-assumed: `tests/test_viewer.py` runs the viewer's own JavaScript under Node against a real
-pipeline output and requires exact agreement -- identical scores and identical class labels. The
-current result on the Hillsborough River AOI is 1,074 scored, a maximum score difference of
-`0.000e+0`, and zero class mismatches.
+assumed: `tests/test_viewer.py` runs the viewer's own JavaScript under Node, at every preset's
+weights, against `score_parcels` at the same weights and requires exact agreement -- identical
+scores and identical class labels. Node is not installed on the development machine, so on
+2026-12-02 the same comparison was run in a browser against the refreshed Hillsborough River
+export: both presets and four custom weight sets each gave 1,074 scored, a maximum score
+difference of 0, zero class mismatches and 215 / 322 / 537.
 
 Two consequences worth stating plainly:
 
@@ -129,9 +136,10 @@ Land cost uses assessed land value per acre (`LND_VAL` divided by acres), so low
 scores higher; it is not a market sale price. Fetch parcels with `--parcel-fields scoring` (the
 full pipeline default) to request `LND_VAL`.
 
-The pipeline records the selected preset in the scored layer and static viewer export. The
-standalone viewer uses those weights as its starting point and allows slider changes for
-exploration.
+The pipeline records the selected preset and the standardisation method in the scored layer
+(`scoring_preset`, `scoring_method`) and in the viewer export. The export also carries every
+preset in `config/presets.toml` plus the defaults, so the viewer starts at the run's preset and
+can switch to any other, or to custom slider weights, without a pipeline run.
 
 ## Standardisation
 
@@ -143,9 +151,8 @@ Three methods, set by `method` in the config or `--method`:
 
 A column with no spread standardises to 0.5 for every parcel rather than 0, since an indicator
 that cannot separate parcels should be neutral rather than penalising. The scoring CLI
-(`florida_mapper.score`) warns when a weighted indicator has one value across all eligible
-parcels, because it still consumes its share of the weight while changing no ranking. The
-pipeline command does not run that check.
+(`florida_mapper.score`) and the pipeline both warn when an indicator has one value across all
+eligible parcels, because any weight it gets is consumed while changing no ranking.
 
 ### Why percentile is the default
 

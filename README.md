@@ -155,17 +155,29 @@ from an existing scored layer without re-running the pipeline:
 
 Weight sliders re-rank the parcels live. That is possible because standardisation is fitted
 when the pipeline runs and does not depend on the weights, so the stored standardised values
-can be re-weighted directly. The page's scoring is a second implementation of the rules in
-`scoring.py`, so `tests/test_viewer.py` runs it under Node against a real pipeline output and
-requires exact agreement -- identical scores and identical class labels.
+can be re-weighted directly. The pipeline standardises every indicator that has values, even
+one at weight 0 in that run, and the export carries every preset, so the **Preset** buttons
+switch between "Default" (the weights in `config/indicators.toml`) and each preset in
+`config/presets.toml`, showing its label and description. The page starts at the preset the
+pipeline ran with. Moving a slider marks the weights "Custom" and offers "Reset to <preset>".
+An indicator at weight 0 shows "off" and contributes nothing. The page's scoring is a second
+implementation of the rules in `scoring.py`, so `tests/test_viewer.py` runs it under Node at
+every preset's weights against `score_parcels` and requires exact agreement -- identical
+scores and identical class labels.
 
 Because the class breaks are percentiles, the high/medium/low counts hold as weights change;
 the membership is what moves. Parcels that failed the eligibility gate carry no score and are
-shaded pale under "Failed eligibility" in the legend, so they do not read as low priority.
+shaded pale under "Failed eligibility" in the legend, so they do not read as low priority. An
+eligible parcel whose measured indicators all sit at weight 0 is drawn as a hollow outline
+under "Not scored at these weights", a legend entry that appears only when there are any.
 
-Clicking a parcel, on the map or in the ranking, opens its decomposition: each indicator's
-contribution, the weight coverage behind it, and the underlying measurements. The theme
-button switches light and dark, and swaps the basemap with it.
+The right column lists the top 25 parcels in a scrolling list. Clicking a parcel, on the map
+or in the list, pins a **Selected parcel** panel above the list with its rank, score, class,
+each indicator's contribution, the weight coverage and the underlying measurements. It also
+highlights and scrolls to its row (a parcel ranked below 25 is added after the list), and
+zooms the map to it with a heavier outline. Clear it with the panel's Clear button, Esc,
+clicking the row again, or clicking empty map. The theme button switches light and dark, and
+swaps the basemap with it.
 
 MapLibre GL is vendored under `viewer/vendor/` rather than loaded from a CDN, so an
 unreachable CDN cannot break a demo. Map tiles still need a network connection.
@@ -278,10 +290,12 @@ uv run --no-sync pytest -q
 ```
 
 `tests/test_server.py` needs the `api` extra and skips without it. Two tests in
-`tests/test_viewer.py` need Node.js: one runs `app.js`'s scoring against a real pipeline output
-and requires exact agreement, the other boots the standalone page (and also needs `jsdom`).
-Without Node they skip, so a passing suite does not by itself prove the viewer agrees with the
-pipeline -- install Node before relying on it. Tests that read a real pipeline output skip when
+`tests/test_viewer.py` need Node.js: one runs `app.js`'s scoring at every preset's weights
+against `score_parcels` and requires exact agreement, the other boots the standalone page,
+switches presets, selects and clears a parcel (and also needs `jsdom`). Without Node they skip,
+so a passing suite does not by itself prove the viewer agrees with the pipeline -- install Node
+before relying on it, or repeat the comparison in a browser (serve the viewer, run the page's
+`scoreAll()` at each weight set, and compare with `score_parcels` at the same weights). Tests that read a real pipeline output skip when
 `data/processed/hillsborough_river_parcel_scored.gpkg` is absent.
 
 Lint only the files you change (`uv run --no-sync ruff check <files>`); do not run
