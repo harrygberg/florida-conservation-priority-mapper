@@ -81,6 +81,76 @@ def test_export_refuses_a_layer_it_cannot_re_weight():
         build_payload(stripped, indicators=indicators, class_breaks=breaks, region="t")
 
 
+def _inlined_payload(page: Path) -> dict:
+    """The data a standalone page carries, as the browser would read it."""
+    import re
+
+    text = page.read_text(encoding="utf-8")
+    match = re.search(r"window\.FCPM_DATA=(.*?);</script>", text, re.DOTALL)
+    assert match, f"{page.name} carries no inlined data"
+    return json.loads(match.group(1).replace("<\\/", "</"))
+
+
+def _scratch_viewer(root: Path) -> Path:
+    """A viewer folder with the real index.html, so a standalone page can be built in it."""
+    viewer = root / "viewer"
+    (viewer / "data").mkdir(parents=True)
+    shutil.copy(VIEWER / "index.html", viewer / "index.html")
+    return viewer
+
+
+def test_geojson_and_standalone_page_are_written_from_one_payload(tmp_path):
+    from florida_mapper.export_viewer import write_viewer_files
+
+    viewer = _scratch_viewer(tmp_path)
+    payload = {
+        "type": "FeatureCollection",
+        "metadata": {"region": "t", "note": "</script> must not end the inline block"},
+        "features": [],
+    }
+    geojson, page = write_viewer_files(payload, viewer / "data" / "t.geojson")
+
+    assert geojson == viewer / "data" / "t.geojson"
+    assert page == viewer / "t.html"
+    assert json.loads(geojson.read_text(encoding="utf-8")) == payload
+    assert _inlined_payload(page) == payload
+
+
+RAW = REPO / "data" / "raw" / "fetched" / "hillsborough_river"
+
+
+@pytest.mark.skipif(
+    not (RAW / "parcels.gpkg").is_file() or not (RAW / "fnai_flma.gpkg").is_file(),
+    reason="needs fetched extracts in data/raw/fetched/hillsborough_river",
+)
+def test_a_pipeline_run_refreshes_the_standalone_page(tmp_path):
+    """Regression: only export_viewer wrote <region>.html, so after a pipeline re-run the
+    double-click page kept showing the previous scores while the served viewer moved on."""
+    import sys
+
+    viewer = _scratch_viewer(tmp_path)
+    geojson = viewer / "data" / "hillsborough_river.geojson"
+    result = subprocess.run(
+        [
+            sys.executable, "-m", "florida_mapper.pipeline",
+            "--bbox", "-82.26", "28.11", "-82.19", "28.18",
+            "--region", "hillsborough_river", "--target-crs", "EPSG:6439",
+            "--skip-fetch", "--skip-preflight",
+            "--processed-root", str(tmp_path / "processed"),
+            "--viewer-data", str(geojson),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=300,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+    page = viewer / "hillsborough_river.html"
+    assert page.is_file(), result.stdout
+    assert _inlined_payload(page) == json.loads(geojson.read_text(encoding="utf-8"))
+
+
 @needs_output
 @pytest.mark.skipif(shutil.which("node") is None, reason="needs Node to run the viewer's code")
 def test_viewer_scoring_agrees_with_the_pipeline(tmp_path):

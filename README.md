@@ -63,11 +63,11 @@ nothing from the scoring modules, so a third copy of the rules cannot creep in.
 | `/api/regions` | each export, with parcel counts and indicator names |
 | `/api/data/<region>` | that region's GeoJSON |
 
-The exporter also writes `viewer/<region>.html`, a standalone copy with the data inlined.
-Open that file directly when you want the viewer with no server at all. Only
-`python -m florida_mapper.export_viewer --parcels data/processed/<region>_parcel_scored.gpkg`
-writes it: the pipeline's export stage writes the GeoJSON alone, so after a pipeline run,
-re-run the exporter or the standalone page will still show the previous results.
+The pipeline's export stage also writes `viewer/<region>.html`, a standalone copy with the
+data inlined. Open that file directly when you want the viewer with no server at all. It is
+written from the same payload as the GeoJSON, so a re-run refreshes both. To rebuild the pair
+from an existing scored layer without re-running the pipeline:
+`python -m florida_mapper.export_viewer --parcels data/processed/<region>_parcel_scored.gpkg`.
 
 Weight sliders re-rank the parcels live. That is possible because standardisation is fitted
 when the pipeline runs and does not depend on the weights, so the stored standardised values
@@ -99,7 +99,8 @@ uv run python -m florida_mapper.pipeline \
 ```
 
 It writes `data/processed/<region>_parcel_review.gpkg`,
-`data/processed/<region>_parcel_scored.gpkg` and `viewer/data/<region>.geojson`. `--target-crs` must be a projected CRS suitable
+`data/processed/<region>_parcel_scored.gpkg`, `viewer/data/<region>.geojson` and
+`viewer/<region>.html`. `--target-crs` must be a projected CRS suitable
 for the region, because areas and distances are measured in its units. Add `--skip-fetch` to
 reuse extracts already under `data/raw/fetched/<region>/`, which is the fast loop while
 adjusting weights.

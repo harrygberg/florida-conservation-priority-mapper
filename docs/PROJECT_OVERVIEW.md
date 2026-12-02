@@ -27,7 +27,7 @@ ArcGIS layers are queried using the AOI envelope; returned features are then fil
 - `src/florida_mapper/scoring.py` standardizes indicators, applies configurable weights from `config/indicators.toml`, and writes a composite score with per-indicator contributions. See [SCORING.md](SCORING.md).
 - `src/florida_mapper/preflight.py` checks source reachability, requested fields, per-AOI feature counts and output capacity before a fetch begins.
 - `src/florida_mapper/pipeline.py` runs preflight, fetch, preparation, scoring and export as one command, stopping at the first stage that cannot supply the next.
-- `src/florida_mapper/export_viewer.py` writes the viewer's GeoJSON, plus a standalone `viewer/<region>.html` with the data inlined for use without a server. Parcel identity in the export is `analysis_row_id`, which is unique within a run; `PARCEL_ID` is not, and is carried only as a label.
+- `src/florida_mapper/export_viewer.py` writes the viewer's GeoJSON, plus a standalone `viewer/<region>.html` with the data inlined for use without a server. The pipeline's export stage calls the same writer, so the two files always come from one payload. Parcel identity in the export is `analysis_row_id`, which is unique within a run; `PARCEL_ID` is not, and is carried only as a label.
 - `src/florida_mapper/server.py` serves `viewer/` on `127.0.0.1:8000`. FastAPI is an optional extra that adds a small JSON API; without it the same command falls back to `http.server`. The server does not score, and a test asserts it imports nothing from the scoring modules.
 - `viewer/` is the frontend: hand-written `index.html`, `style.css` and `app.js`, with MapLibre GL vendored under `viewer/vendor/` so an unreachable CDN cannot break it. It re-weights indicators in the browser and is indicator-agnostic, building its panels from whatever `std_*` columns the export carries.
 - No county-boundary dataset is included. Supply one yourself for a county run, or use a bbox for a small test. Raw downloads and generated outputs are ignored by Git.
@@ -69,8 +69,7 @@ uv run --no-sync python -m florida_mapper.server
 
 Serves `viewer/` on `http://127.0.0.1:8000/` and opens a browser. Needs nothing beyond the
 standard library; `uv sync --extra api` adds the JSON API. `viewer/<region>.html` can also be
-opened directly, with no server at all; it is written by `florida_mapper.export_viewer`, not by
-the pipeline, so re-run the exporter after a pipeline run to refresh it.
+opened directly, with no server at all; every pipeline run rebuilds it alongside the GeoJSON.
 
 The viewer displays an export; it does not select or fetch an area of interest itself.
 

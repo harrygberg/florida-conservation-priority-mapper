@@ -20,7 +20,6 @@ without that flag every run re-queries the services.
 from __future__ import annotations
 
 import argparse
-import json
 import sys
 from pathlib import Path
 
@@ -208,23 +207,32 @@ def run(args: argparse.Namespace) -> int:
     if not args.skip_export:
         step += 1
         _stage(step, total, "Export for the viewer")
-        from .export_viewer import DEFAULT_OUTPUT_DIR, build_payload, load_indicator_metadata
+        from .export_viewer import (
+            DEFAULT_OUTPUT_DIR,
+            build_payload,
+            load_indicator_metadata,
+            write_viewer_files,
+        )
 
         indicators, breaks = load_indicator_metadata(args.config)
         payload = build_payload(
             scored, indicators=indicators, class_breaks=breaks, region=args.region
         )
-        export_path = args.viewer_data or (DEFAULT_OUTPUT_DIR / f"{args.region}.geojson")
-        export_path.parent.mkdir(parents=True, exist_ok=True)
-        export_path.write_text(json.dumps(payload, separators=(",", ":")), encoding="utf-8")
+        # The standalone page carries its own copy of the data, so it is rebuilt here too;
+        # otherwise a re-run would leave it showing the previous scores.
+        export_path, standalone = write_viewer_files(
+            payload, args.viewer_data or (DEFAULT_OUTPUT_DIR / f"{args.region}.geojson")
+        )
         print(f"  {payload['metadata']['parcels']:,} parcels -> {export_path}")
         print(f"  ({export_path.stat().st_size / 1_048_576:.1f} MB)")
+        print(f"  standalone page -> {standalone}")
 
     print("\nDone.")
     print(f"  scored layer: {scored_path}")
     if not args.skip_export:
         print("  viewer: uv run python -m florida_mapper.server")
         print(f"          opens http://127.0.0.1:8000/?region={args.region}")
+        print(f"          or open {standalone} directly, with no server")
     if failures:
         print(f"Note: {len(failures)} source(s) failed to fetch; results use what succeeded.")
     return 0
@@ -265,7 +273,10 @@ def main() -> None:
         "--viewer-data",
         type=Path,
         default=None,
-        help="Where to write the viewer's GeoJSON; defaults to viewer/data/<region>.geojson.",
+        help=(
+            "Where to write the viewer's GeoJSON; defaults to viewer/data/<region>.geojson. "
+            "The standalone <region>.html is written beside the viewer's index.html."
+        ),
     )
     args = parser.parse_args()
 

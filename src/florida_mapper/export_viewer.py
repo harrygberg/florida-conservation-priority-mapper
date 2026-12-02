@@ -166,6 +166,33 @@ def build_standalone(payload: dict, viewer_dir: Path) -> str:
     return page.replace('<script src="app.js"></script>', inlined, 1)
 
 
+def _viewer_dir_for(output: Path) -> Path:
+    """The folder holding index.html that the standalone page is built from and sits in.
+
+    The page loads app.js and vendor/ as siblings, so it has to live beside them: next to a
+    ``data/`` folder when that folder belongs to a viewer, otherwise in the repository's own.
+    """
+    candidate = output.parent.parent
+    if output.parent.name == "data" and (candidate / "index.html").is_file():
+        return candidate
+    return project_path("viewer")
+
+
+def write_viewer_files(payload: dict, output: Path) -> tuple[Path, Path]:
+    """Write the GeoJSON and the standalone page from one payload, so they cannot disagree.
+
+    Both the exporter and the pipeline's export stage call this. The page is built before
+    either file is written, so a page that cannot be built leaves the old pair untouched.
+    """
+    viewer_dir = _viewer_dir_for(output)
+    standalone = viewer_dir / f"{payload['metadata']['region']}.html"
+    page = build_standalone(payload, viewer_dir)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(json.dumps(payload, separators=(",", ":")), encoding="utf-8")
+    standalone.write_text(page, encoding="utf-8")
+    return output, standalone
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--parcels", type=Path, required=True, help="A *_parcel_scored.gpkg")
@@ -192,13 +219,9 @@ def main(argv: list[str] | None = None) -> int:
         simplify_m=args.simplify_m,
     )
 
-    output = args.output or (DEFAULT_OUTPUT_DIR / f"{region}.geojson")
-    output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text(json.dumps(payload, separators=(",", ":")), encoding="utf-8")
-
-    viewer_dir = output.parent.parent if output.parent.name == "data" else project_path("viewer")
-    standalone = viewer_dir / f"{region}.html"
-    standalone.write_text(build_standalone(payload, viewer_dir), encoding="utf-8")
+    output, standalone = write_viewer_files(
+        payload, args.output or (DEFAULT_OUTPUT_DIR / f"{region}.geojson")
+    )
 
     size_mb = output.stat().st_size / 1_048_576
     print(f"Wrote {output} ({size_mb:.1f} MB)")
