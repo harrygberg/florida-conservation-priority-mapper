@@ -69,7 +69,8 @@ uv run --no-sync python -m florida_mapper.server
 
 Serves `viewer/` on `http://127.0.0.1:8000/` and opens a browser. Needs nothing beyond the
 standard library; `uv sync --extra api` adds the JSON API. `viewer/<region>.html` can also be
-opened directly, with no server at all.
+opened directly, with no server at all; it is written by `florida_mapper.export_viewer`, not by
+the pipeline, so re-run the exporter after a pipeline run to refresh it.
 
 The viewer displays an export; it does not select or fetch an area of interest itself.
 

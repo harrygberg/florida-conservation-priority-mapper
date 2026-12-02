@@ -92,8 +92,9 @@ standardisation itself, so those require a pipeline run.
 "Direction" states whether a larger raw value means higher conservation priority. Distance and
 cost count downward and are inverted during standardisation.
 
-Two indicators ship at weight zero. `land_cost` needs parcel attributes the default fetch does
-not request (see below). `surface_water` is disabled because its direction is a conservation
+Two indicators ship at weight zero. `land_cost` needs `LND_VAL`, which the standalone fetch
+command does not request by default; the pipeline does request it (see below), so pipeline
+runs measure `land_value_per_acre` and whether to weight it is an open decision. `surface_water` is disabled because its direction is a conservation
 judgement rather than a technical one: open water raises water-resource value but lowers
 terrestrial habitat value. That decision belongs with the subject-matter lead, not the code.
 
@@ -126,9 +127,10 @@ Three methods, set by `method` in the config or `--method`:
 - **`robust_minmax`** — clip to the 5th/95th percentile, then min-max.
 
 A column with no spread standardises to 0.5 for every parcel rather than 0, since an indicator
-that cannot separate parcels should be neutral rather than penalising. The scoring CLI warns
-when a weighted indicator has one value across all eligible parcels, because it still consumes
-its share of the weight while changing no ranking.
+that cannot separate parcels should be neutral rather than penalising. The scoring CLI
+(`florida_mapper.score`) warns when a weighted indicator has one value across all eligible
+parcels, because it still consumes its share of the weight while changing no ranking. The
+pipeline command does not run that check.
 
 ### Why percentile is the default
 
@@ -210,7 +212,8 @@ that produces no eligible parcels now stops with an explanation rather than a ra
 
 ## Parcel attributes and the fetch field set
 
-The default parcel fetch requests `PARCEL_ID`, `PARCELNO` and `CO_NO` only. The cadastral service
+The standalone fetch command requests `PARCEL_ID`, `PARCELNO` and `CO_NO` only by default; the
+pipeline defaults to the wider `scoring` set below, because eligibility needs `DOR_UC`. The cadastral service
 publishes 122 NAL fields, and the scoring step can use several of them.
 
 ```bash
@@ -218,7 +221,8 @@ uv run python -m florida_mapper.fetch --bbox ... --region <name> --parcel-fields
 ```
 
 This adds `DOR_UC`, `PA_UC`, `JV`, `LND_VAL`, `LND_SQFOOT`, `NO_BULDNG`, `OWN_STATE_` and
-`ASMNT_YR`. The default is unchanged, so existing runs behave exactly as before.
+`ASMNT_YR`. The fetch command's default is unchanged, so existing fetch runs behave exactly as
+before.
 
 Two cautions carry over from the source documentation:
 

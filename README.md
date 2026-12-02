@@ -41,7 +41,8 @@ uv run python -m florida_mapper.server
 ```
 
 That serves the viewer and its exports on `http://127.0.0.1:8000/` and opens a browser.
-`--port`, `--region` and `--no-open` are available; `--reload` restarts on edits.
+`--port`, `--region` and `--no-open` are available; `--reload` restarts on edits, but only
+under FastAPI -- the standard-library fallback ignores it.
 
 It needs nothing beyond the standard library. FastAPI is an optional extra
 (`uv sync --extra api`) that adds the JSON API below; without it the same command falls
@@ -63,7 +64,10 @@ nothing from the scoring modules, so a third copy of the rules cannot creep in.
 | `/api/data/<region>` | that region's GeoJSON |
 
 The exporter also writes `viewer/<region>.html`, a standalone copy with the data inlined.
-Open that file directly when you want the viewer with no server at all.
+Open that file directly when you want the viewer with no server at all. Only
+`python -m florida_mapper.export_viewer --parcels data/processed/<region>_parcel_scored.gpkg`
+writes it: the pipeline's export stage writes the GeoJSON alone, so after a pipeline run,
+re-run the exporter or the standalone page will still show the previous results.
 
 Weight sliders re-rank the parcels live. That is possible because standardisation is fitted
 when the pipeline runs and does not depend on the weights, so the stored standardised values
@@ -94,8 +98,8 @@ uv run python -m florida_mapper.pipeline \
   --target-crs EPSG:6439
 ```
 
-It writes `data/processed/<region>_parcel_review.gpkg` and
-`data/processed/<region>_parcel_scored.gpkg`. `--target-crs` must be a projected CRS suitable
+It writes `data/processed/<region>_parcel_review.gpkg`,
+`data/processed/<region>_parcel_scored.gpkg` and `viewer/data/<region>.geojson`. `--target-crs` must be a projected CRS suitable
 for the region, because areas and distances are measured in its units. Add `--skip-fetch` to
 reuse extracts already under `data/raw/fetched/<region>/`, which is the fast loop while
 adjusting weights.
@@ -139,7 +143,7 @@ uv run python -m florida_mapper.fetch \
 
 The command saves each extract under `data/raw/fetched/tampa_smoke_test/`. For a more realistic test, pass an independently sourced county polygon with `--aoi-file path/to/counties.gpkg --aoi-layer counties --region hillsborough`. The DEP land-cover, DEP FHD 24K Area, and statewide parcel services are spatially queried. FNAI publishes FLMA as a downloadable archive rather than an AOI query service, so the fetcher downloads the current archive once into `data/raw/fetched/_source_cache/` and locally subsets complete intersecting features for each region. That source archive is statewide even for a small AOI; versioned filenames let a later FNAI release be cached separately.
 
-For statewide work, repeat the same command county by county, using one county polygon and a distinct `--region` each time. This bounds each request and gives the later pipeline a county-sized unit of work. The fetch step currently retrieves source data only; indicator calculations, score standardization, and weights are not yet implemented. DEP describes the [statewide land-use/land-cover layer](https://geodata.dep.state.fl.us/datasets/FDEP::statewide-land-use-land-cover/about) and [Florida Hydrography Dataset](https://floridadep.gov/dear/watershed-services-program/content/about-florida-hydrography-dataset); the [FNAI GIS data page](https://www.fnai.org/publications/gis-data) publishes Florida Conservation Lands; and the parcel service is published through [Florida's cadastral GIS data service](https://floridarevenue.com/property/Pages/DataPortal_RequestAssessmentRollGISData.aspx).
+For statewide work, repeat the same command county by county, using one county polygon and a distinct `--region` each time. This bounds each request and gives the later pipeline a county-sized unit of work. The fetch command retrieves source data only; indicators and scoring run in the pipeline. DEP describes the [statewide land-use/land-cover layer](https://geodata.dep.state.fl.us/datasets/FDEP::statewide-land-use-land-cover/about) and [Florida Hydrography Dataset](https://floridadep.gov/dear/watershed-services-program/content/about-florida-hydrography-dataset); the [FNAI GIS data page](https://www.fnai.org/publications/gis-data) publishes Florida Conservation Lands; and the parcel service is published through [Florida's cadastral GIS data service](https://floridarevenue.com/property/Pages/DataPortal_RequestAssessmentRollGISData.aspx).
 
 ## County processing
 
@@ -189,6 +193,9 @@ Do not commit raw or restricted datasets. The repository ignores files under `da
 
 ```text
 src/florida_mapper/   reusable processing code and command line entry point
+config/               indicator definitions, weights and eligibility rules
+viewer/               the static browser viewer; viewer/data/ holds its exports (ignored by Git)
+tests/                pytest suite
 data/raw/             downloaded source data (ignored by Git)
 data/processed/       cleaned and derived data (ignored by Git)
 docs/                 methods and data provenance notes
