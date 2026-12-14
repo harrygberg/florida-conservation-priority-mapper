@@ -61,9 +61,11 @@ direction = "higher"
 weight = 1.0
 description = "Parcel area; larger tracts hold more contiguous habitat"
 
-# ---------------------------------------------------------------- optional, off by default
-# Needs LND_VAL, which the default parcel fetch does not request. Set a weight above zero once
-# the fetch field list is widened.
+# ---------------------------------------------------------------- optional, off by default in Default scoring
+# The full pipeline requests LND_VAL in its default scoring field set and computes
+# land_value_per_acre. The standalone fetch defaults to identifiers only; if using it or
+# reusing extracts, request --parcel-fields scoring so this indicator has data. Named presets
+# can assign land_cost a positive weight independently of the Default weight below.
 [[indicator]]
 name = "land_cost"
 column = "land_value_per_acre"

@@ -287,11 +287,6 @@ before relying on it, or repeat the comparison in a browser (serve the viewer, r
 Lint only the files you change (`uv run --no-sync ruff check <files>`); do not run
 `ruff --fix` across the tree.
 
-## Status and next steps
-
-Current limitations and next steps are tracked in
-[docs/PROJECT_OVERVIEW.md](docs/PROJECT_OVERVIEW.md#current-limitations-and-next-steps).
-
 ## Layout
 
 ```text

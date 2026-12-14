@@ -4,9 +4,9 @@
 
 The Florida Conservation Priority Mapper is a screening prototype for comparing parcels with potential conservation value. For one user-defined area of interest (AOI), it fetches public spatial data, measures parcel indicators, applies eligibility and scoring rules, and exports an interactive browser map. A score is a planning aid; it is not a purchase recommendation, a legal determination, or evidence of owner willingness to sell.
 
-The end-to-end workflow is implemented for one AOI per run. County-by-county statewide automation, source freshness checks, a statewide comparison scale, and validation across multiple AOIs are not implemented yet.
+The end-to-end workflow is implemented for one AOI per run. 
 
-## Current workflow
+## workflow
 
 1. **Define one AOI.** Use a WGS84 bounding box or a polygon file. When a file is used, the loader reads every usable geometry in the selected layer and treats them together as the AOI; it does not select a county by name.
 2. **Fetch sources.** The pipeline queries the statewide parcel, DEP land-cover, and DEP FHD 24K Area services. It obtains FNAI Florida Managed Areas from a versioned statewide ZIP and subsets the conservation features to a 20 km buffer around the AOI. Parcel selection remains on the original AOI.
@@ -16,7 +16,7 @@ The end-to-end workflow is implemented for one AOI per run. County-by-county sta
 
 ArcGIS queries use the AOI envelope to find candidate features, then filter returned features locally against the exact AOI geometry. Features are retained whole when they intersect the AOI; they are not clipped to the boundary. Fetch outputs use EPSG:4326. Area and distance calculations require a projected analysis CRS.
 
-## Current eligibility and scoring
+## Eligibility and scoring
 
 The active rules are in `config/indicators.toml`:
 
@@ -64,12 +64,6 @@ uv run --no-sync python -m florida_mapper.server --region my_area
 
 A standalone `viewer/my_area.html` is also written by the pipeline and can be opened directly. Raw downloads and generated outputs are ignored by Git, so a fresh clone does not include another machine's AOI data or viewer exports.
 
-## Current limitations and next steps
+## limitations
 
-1. **Validate the rules and weights.** Compare threshold combinations and preset rankings across AOIs with different land-cover and parcel patterns; review top candidates with conservation expertise and, where suitable, an independent priority dataset. There is no ground-truth accuracy measure yet.
-2. **Create statewide operations.** Choose and document a county-boundary source, add a county-by-county runner with resumable failures, and define a common statewide scoring reference. Current AOI percentiles cannot be combined as statewide ranks.
-3. **Add source freshness checks.** ArcGIS layers are fetched again on ordinary runs. `--skip-fetch` can reuse existing extracts, and the versioned FNAI ZIP is cached, but there is no general freshness policy or force-refresh command.
-4. **Improve the indicator set.** The current FHD Area polygon layer is a limited surface-water measure and is not weighted. Flowline measures, a deeper FLUCCS crosswalk, and independently sourced habitat or resilience indicators remain possible additions.
-5. **Review spatial edge cases.** Partial conservation overlaps are scored using the whole parcel; parcel-to-parcel overlaps are not resolved.
-
-No code or repository components are removed as part of this documentation update. Potentially optional or overlapping components are listed separately in the change summary for review.
+Parcel boundaries, conservation status, and environmental layers may have different dates, scales, and definitions. The overlap workflow flags parcels for review; it does not infer ownership, acquisition feasibility, or landowner willingness. Partial overlaps are retained for review. Confirm conservation status, parcel identifiers, and eligibility rules before using the results for any decision. Project serves as an preliminary prototype to guide parcel acquistion analysis. The pipeline was not completed to be performed on a statewide scale.
