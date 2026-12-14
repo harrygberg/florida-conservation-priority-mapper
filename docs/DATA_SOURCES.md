@@ -1,58 +1,34 @@
-# Data sources and fetch outputs
+# Data sources and fetch behavior
 
 The fetch command writes AOI-specific GeoPackages and JSON metadata sidecars under `data/raw/fetched/<region>/`. Raw downloads and generated outputs are excluded from Git.
 
-| Dataset | Publisher/access | Selection | Output |
+| Dataset | Publisher and access method | Current use | Output |
 |---|---|---|---|
-| Statewide parcels | Florida statewide cadastral ArcGIS FeatureServer | Spatially queried by AOI. `--parcel-fields identifiers` requests `PARCEL_ID`, `PARCELNO` and `CO_NO` only; `scoring`, which the pipeline uses by default, adds the valuation and use-code fields listed below | `parcels.gpkg`, layer `parcels` |
-| Statewide land use / land cover | FDEP/WMD statewide FLUCCS ArcGIS FeatureServer | Spatially queried by AOI; thematic source attributes retained | `statewide_landcover.gpkg`, layer `statewide_landcover` |
-| Florida Hydrography Dataset (FHD) 24K areas | FDEP ArcGIS MapServer area polygon layer (`MapServer/5`) | Spatially queried by AOI; does not yet fetch FHD line/flowline layers | `fhd_24k_areas.gpkg`, layer `fhd_24k_areas` |
-| Florida Conservation Lands / Florida Managed Areas (FLMA) | Florida Natural Areas Inventory versioned ZIP | Download statewide ZIP if that version is not cached, then locally subset complete features intersecting an AOI buffered by 20 km | `fnai_flma.gpkg`, layer `fnai_flma` |
+| Florida statewide parcels | Florida statewide cadastral ArcGIS FeatureServer | Spatial query by AOI. The standalone fetch defaults to identifier fields; the full pipeline requests the `scoring` field set, including `DOR_UC`, `LND_VAL`, and `LND_SQFOOT` | `parcels.gpkg`, layer `parcels` |
+| Statewide land use / land cover | FDEP/WMD FLUCCS ArcGIS FeatureServer | Spatial query by AOI; used for parcel-level FLUCCS area shares | `statewide_landcover.gpkg`, layer `statewide_landcover` |
+| Florida Hydrography Dataset 24K Area | FDEP ArcGIS MapServer layer 5 | Spatial query by AOI; provides polygon features for the current surface-water share. FHD flowlines and other area layers are not fetched | `fhd_24k_areas.gpkg`, layer `fhd_24k_areas` |
+| Florida Conservation Lands / Florida Managed Areas (FLMA) | Florida Natural Areas Inventory versioned ZIP | Download statewide archive if that version is not cached; locally subset whole features intersecting an AOI buffered by 20 km | `fnai_flma.gpkg`, layer `fnai_flma` |
 
-### Known issue: the FHD layer in use is too narrow
-
-`MapServer/5` is **FHD 24K Area**, which holds wide river-reach polygons only, not waterbodies in general. Measured in the Hillsborough River test AOI on 2026-11-18, the service's layers returned:
-
-| Layer | Features in AOI |
-|---|---|
-| 5: FHD 24K Area (currently fetched) | **1** |
-| 6: FHD 24K Waterbody | **377** |
-| 4: FHD 24K Flowline | **139** |
-| 3: FHD 24K Line | 0 |
-
-The single Area feature covered 78.7 acres and intersected 2 of 1,074 eligible parcels, giving `hydro_surface_water_ratio` three distinct values across the dataset. The indicator cannot separate parcels and is held at weight zero.
-
-`MapServer/6` (Waterbody) is the general polygon layer: 377 features and 12,943 acres in the same AOI. Note its composition before adopting it - 306 of those 377 are FTYPE 466 (swamp/marsh), which overlaps FLUCCS 6000 wetlands (19,290 acres in the same AOI), so it would partly re-measure the existing wetland indicator.
-
-`MapServer/4` (Flowline) is the stream network as polylines with a `LENGTHKM` field. Nothing else in the pipeline measures streams, so it is the addition that would contribute new information, but it needs a length- or distance-based indicator rather than an area share.
 ## AOI and data handling
 
-- AOIs are supplied independently from parcel data, as a polygon file with a declared CRS or as a WGS84 bbox.
-- Bbox order is west, south, east, north, in decimal degrees.
-- ArcGIS calls first use an AOI envelope to obtain candidate object IDs, retrieve features in batches, then filter candidates locally against the exact AOI geometry.
-- FNAI's full archive is stored under `data/raw/fetched/_source_cache/` and reused by version. FNAI features are subset locally because this FLMA download is not requested through the shared ArcGIS query helper.
-- Parcel, land-cover and hydrography queries use the exact AOI. Only FNAI conservation search uses a 20 km buffer around the AOI, created in a projected CRS; parcel selection and scoring boundaries are unchanged.
-- Features are retained whole when they intersect their search geometry; they are not cut to county, bbox, or buffer edges.
-- Fetch extracts use EPSG:4326. Reproject to a suitable projected CRS before area or distance analysis.
-- If a source has no features intersecting an AOI, it reports a failure and does not create that source's GeoPackage. Successful outputs from other requested sources are retained. So is an extract from an earlier run of the same `--region`: a failed fetch leaves it in place, and the pipeline then uses it, reporting only that the fetch failed.
-- If no conservation features intersect the buffered AOI, the fetch writes a valid empty conservation GeoPackage. This is a successful zero-feature result; fetch errors still report failure and do not produce a valid extract.
-- ArcGIS source outputs are currently fetched again each time the command runs. FNAI's versioned ZIP is reused when already cached, but the AOI-specific extract is rebuilt.
+- An AOI is supplied as a WGS84 bbox or a polygon file. The file loader reads all valid geometries in the chosen layer as one AOI; county-by-county selection and orchestration are not built in.
+- ArcGIS requests use the AOI envelope to retrieve candidate object IDs, then fetch features in batches and retain only features intersecting the exact AOI locally.
+- Parcel, land-cover, and hydrography queries use the exact AOI. Only FNAI conservation data use the 20 km buffered AOI. Parcel selection and scoring remain bounded by the original AOI.
+- Features are retained whole when they intersect their search geometry; they are not clipped to AOI or buffer boundaries. Fetch outputs use EPSG:4326; area and distance calculations later use a suitable projected CRS.
+- The versioned FNAI ZIP is reused when it is already cached. ArcGIS sources are fetched again on a normal fetch run. `--skip-fetch` reuses the local extracts, but there is no automatic freshness check.
+- A failed source fetch can leave an earlier extract for that region on disk. The pipeline reports source failures but may use an existing extract if one is present, so check the sidecar metadata and retrieval date when reusing data.
+- If no conservation features intersect the buffered AOI, the fetcher writes a valid empty conservation GeoPackage. This is a successful zero-feature result; an actual request or archive failure is not.
 
 ## Analysis status
 
-Processing computes parcel overlap with conservation lands. Parcel-level indicators, standardization and weighted scoring are implemented in `src/florida_mapper/indicators.py` and `src/florida_mapper/scoring.py`, configured by `config/indicators.toml` and documented in [SCORING.md](SCORING.md).
+The pipeline measures parcel overlap with conservation lands, FLUCCS area shares, an FHD surface-water share, distance to nearby conservation lands, parcel area, and assessed land value per acre when scoring fields are available. Eligibility, standardisation, weighted scoring, and browser export are implemented. The active 5-acre and 10% combined natural-cover/wetland thresholds and preset weights are documented in [SCORING.md](SCORING.md).
 
-Measured per parcel: share of area in each grouped FLUCCS level-1 class, share under mapped surface water, distance to the nearest conservation land, area in acres, and assessed land value per acre when the parcel fetch requested the valuation fields. The land-cover shares carry a coverage column, and below the coverage threshold they are recorded as missing rather than zero. The surface-water share has no coverage column: a parcel that no FHD feature reaches records 0, which reads as measured "no water" even though the FHD layer in use maps very little water (see the known issue above).
+The currently fetched FHD source is **MapServer/5, FHD 24K Area**. It is a narrower hydrography area class, not a general inventory of all waterbodies and streams. The resulting surface-water share is configured at weight zero. Changing to MapServer/6 Waterbody requires checking its overlap with FLUCCS wetlands to avoid duplicating the wetland signal. Flowline measures from MapServer/4 are not implemented.
 
-The pipeline's last stage exports the scored layer to `viewer/data/<region>.geojson` for the browser viewer. Only the standardised values and a few raw measurements travel; see [SCORING.md](SCORING.md).
-
-Not yet implemented: a FLUCCS level-2/level-3 crosswalk (only level 1 is grouped today), FHD line/flowline measures, and weight-sensitivity validation.
+A level-2/level-3 FLUCCS crosswalk, flowline indicators, automated county runs, source freshness checks for ArcGIS data, and weight/threshold sensitivity analysis remain future work.
 
 ## Parcel attribute fields
 
-`--parcel-fields identifiers` requests `PARCEL_ID`, `PARCELNO` and `CO_NO` only. `--parcel-fields scoring` adds `DOR_UC`, `PA_UC`, `JV`, `LND_VAL`, `LND_SQFOOT`, `NO_BULDNG`, `OWN_STATE_` and `ASMNT_YR`. The standalone fetch command defaults to `identifiers`; the pipeline defaults to `scoring`, because eligibility needs `DOR_UC`.
+`--parcel-fields identifiers` requests `PARCEL_ID`, `PARCELNO`, and `CO_NO`. `--parcel-fields scoring` adds `DOR_UC`, `PA_UC`, `JV`, `LND_VAL`, `LND_SQFOOT`, `NO_BULDNG`, `OWN_STATE_`, and `ASMNT_YR`. The standalone fetch command defaults to `identifiers`; the pipeline defaults to `scoring` because eligibility uses `DOR_UC` and valuation is available for the cost preset.
 
-`DOR_UC` is the statewide 3-character use code and is comparable across all 67 counties; it drives eligibility. `PA_UC` is county-defined, often blank, and must not be scored on. Blank string fields in this source are returned as a single space rather than NULL.
-
-Field population varies by county property appraiser. In a Hillsborough test AOI, `DOR_UC`, `JV`, `LND_VAL`, `LND_SQFOOT` and `ASMNT_YR` were fully populated while `OWN_STATE_` was empty on every record. Check population for the chosen county before weighting an indicator on a field.
-
+`DOR_UC` is the statewide three-character use code and is comparable across Florida counties. `PA_UC` is county-defined and must not be treated as a statewide classification. Optional field completeness can vary among county property appraisers; check fields before relying on them in a new AOI.

@@ -24,47 +24,37 @@ environment that is already installed; every command below works that way.
 Any of these shows the same data. Run them from the repository root.
 
 ```bash
-# 1. No server: double-click the standalone file, or
-start viewer/hillsborough_river.html      # Windows; use `open` on macOS
+# A pipeline run writes viewer/<region>.html; open that file directly on macOS:
+open viewer/<region>.html
 
-# 2. Local server, standard library only
-uv run --no-sync python -m florida_mapper.server
+# Or serve all region exports locally (standard library only):
+uv run --no-sync python -m florida_mapper.server --region <region>
 
-# 3. The same server plus the JSON API (installs FastAPI once)
+# Optional FastAPI extra adds the JSON API:
 uv sync --extra api
-uv run --no-sync python -m florida_mapper.server
+uv run --no-sync python -m florida_mapper.server --region <region>
 ```
 
 The server opens `http://127.0.0.1:8000/?region=<region>`; add `--region <name>` to choose
 which export opens, `--no-open` to skip the browser, `--port` to move it. Map tiles need a
 network connection; everything else, MapLibre included, is local.
 
-### Refresh the data after a scoring change
+### Refresh scores or viewer exports
 
-The viewer shows whatever the pipeline last exported. After the indicators, weights or
-presets change, re-run it; with `--skip-fetch` it reuses the downloaded extracts and takes
-about 15 seconds:
+Moving the weight sliders in the viewer is immediate and does not run the pipeline. Rerun the
+pipeline after changing indicator definitions, eligibility thresholds, class breaks, or preset
+configuration. `--skip-fetch --skip-preflight` reuses the existing AOI extracts, but it still
+rebuilds parcel indicators and spatial overlays; runtime depends on AOI size.
 
 ```bash
 uv run --no-sync python -m florida_mapper.pipeline \
-  --bbox -82.26 28.11 -82.19 28.18 --region hillsborough_river --target-crs EPSG:6439 \
+  --bbox WEST SOUTH EAST NORTH --region my_area --target-crs EPSG:6439 \
   --skip-fetch --skip-preflight --preset low_assessed_value_connectivity
 ```
 
-That rewrites `data/processed/hillsborough_river_parcel_{review,scored}.gpkg`,
-`viewer/data/hillsborough_river.geojson` and `viewer/hillsborough_river.html`. Drop `--preset`
-for the default weights in `config/indicators.toml`.
-
-Conservation land is now fetched 20 km beyond the AOI so that distances near its edge are
-real. An extract fetched before that change holds only the land inside the AOI; refresh it
-once (needs the network; the statewide FNAI archive is reused from the cache):
-
-```bash
-uv run --no-sync python -m florida_mapper.fetch \
-  --bbox -82.26 28.11 -82.19 28.18 --region hillsborough_river --sources conservation
-```
-
-On the Hillsborough River AOI that raised the conservation features from 3 to 50.
+Add `--preset` only when choosing a named preset; omit it for the Default weights. A normal run
+without `--skip-fetch` queries the ArcGIS sources again. The FNAI versioned archive is reused
+when its version is already cached, but the AOI-specific extracts are rebuilt.
 
 ### Try another area
 
@@ -85,18 +75,21 @@ area only, so compare areas by what they surface, not by score. If a fetch fails
 a new region name: a failed fetch leaves the previous extract for that region in place, and the
 pipeline will use it.
 
-## First local run
+## Optional: prepare local parcel files
 
-The supplied Tampa parcel subset is a Shapefile. Keep its companion `.shp`, `.shx`, `.dbf`, `.prj`, and `.cpg` files together. Its identifier field is `PARCEL_ID`, and the parcel CRS is EPSG:6439. The conservation-land geodatabase has one layer named `flma`.
+This lower-level command prepares parcels and flags conservation overlap; it does not run the full
+indicator/scoring pipeline. The sample paths below refer to local files under `data/raw/`, which
+are ignored by Git and are not included in a fresh clone. Keep all Shapefile companion files
+(`.shp`, `.shx`, `.dbf`, `.prj`, `.cpg`) together.
 
 ```bash
 uv run python -m florida_mapper \
-  --parcels data/raw/ParcelTampa/CADASTRAL_DOR.shp \
+  --parcels data/raw/<parcel_file>.shp \
   --parcel-id-column PARCEL_ID \
-  --protected data/raw/AlreadyConserved/FloridaConservationLands.gdb \
+  --protected data/raw/<conservation_file>.gdb \
   --protected-layer flma \
   --target-crs EPSG:6439 \
-  --output data/processed/tampa_parcel_review.gpkg
+  --output data/processed/<region>_parcel_review.gpkg
 ```
 
 The program reads only the parcel ID plus the available `PARCELNO` and `CO_NO` fields by default. It filters conservation features to the parcel extent before reading their geometry, reprojects both layers, repairs invalid geometries, and computes overlap area and ratio. The output includes flags for missing and repeated parcel IDs, overlap, full coverage, and review eligibility. It assigns an `analysis_row_id` unique within that run; it is not a permanent parcel identifier.
@@ -189,8 +182,8 @@ the first stage that cannot produce what the next one needs.
 
 ```bash
 uv run python -m florida_mapper.pipeline \
-  --bbox -82.38 28.07 -82.36 28.08 \
-  --region tampa_test \
+  --bbox WEST SOUTH EAST NORTH \
+  --region my_area \
   --target-crs EPSG:6439 \
   --preset low_assessed_value_connectivity
 ```
@@ -208,7 +201,7 @@ The pipeline runs this first, but it is also a command of its own:
 
 ```bash
 uv run python -m florida_mapper.preflight \
-  --bbox -82.38 28.07 -82.36 28.08 --parcel-fields scoring
+  --bbox WEST SOUTH EAST NORTH --parcel-fields scoring
 ```
 
 Each check is one small request. It confirms every service is reachable and supports Query,
@@ -227,60 +220,53 @@ preflight or the fetch stage.
 Indicator definitions and default weights live in `config/indicators.toml`; the named presets
 `habitat_wetland_focus` and `low_assessed_value_connectivity` live in `config/presets.toml`
 and are selected with `--preset`.
-See
-[docs/SCORING.md](docs/SCORING.md) for the standardisation method, how missing data is handled,
-and what validation does and does not establish.
+The current eligibility screen excludes fully protected parcels and ineligible use codes, then
+requires at least 5 acres and 10% combined natural cover and wetland. High/Medium/Low are the
+top 10%, next 20%, and remaining 70% of scored parcels within the AOI.
+
+See [docs/SCORING.md](docs/SCORING.md) for indicator definitions, standardisation, missing-data
+handling, presets, and validation limits.
 
 ### Fetch source layers for a study area
 
 The source fetch CLI takes an AOI independently of parcel data. During development, use a small WGS84 bounding box or a county boundary file. The ArcGIS sources query the AOI envelope, retrieve features in bounded batches, and then keep only complete features that intersect the exact AOI geometry. The parcel request is restricted to `PARCEL_ID`, `PARCELNO`, and `CO_NO`. Outputs use EPSG:4326 for interchange and include a metadata sidecar; later processing should reproject them to the chosen analysis CRS.
 
-For a tiny Tampa-area smoke run, replace the example coordinates with any suitable longitude/latitude bounds:
+For a small-area smoke run, provide suitable WGS84 longitude/latitude bounds:
 
 ```bash
 uv run python -m florida_mapper.fetch \
-  --bbox -82.38 28.07 -82.36 28.08 \
-  --region tampa_smoke_test \
+  --bbox WEST SOUTH EAST NORTH \
+  --region my_area \
   --sources parcels landcover hydrography conservation
 ```
 
-The command saves each extract under `data/raw/fetched/tampa_smoke_test/`. For a more realistic test, pass an independently sourced county polygon with `--aoi-file path/to/counties.gpkg --aoi-layer counties --region hillsborough`. The DEP land-cover, DEP FHD 24K Area, and statewide parcel services are spatially queried. FNAI publishes FLMA as a downloadable archive rather than an AOI query service, so the fetcher downloads the current archive once into `data/raw/fetched/_source_cache/` and locally subsets complete features intersecting an AOI buffered by 20 km. That source archive is statewide even for a small AOI; versioned filenames let a later FNAI release be cached separately. Parcel selection and other source queries still use the exact AOI.
+The command saves each extract under `data/raw/fetched/<region>/`. For a county-sized AOI, provide a polygon file containing only the county to process, with `--aoi-file path/to/one_county.gpkg --aoi-layer county --region county_name`. The DEP land-cover, DEP FHD 24K Area, and statewide parcel services are spatially queried. FNAI publishes FLMA as a downloadable archive rather than an AOI query service, so the fetcher downloads the current archive once into `data/raw/fetched/_source_cache/` and locally subsets complete features intersecting an AOI buffered by 20 km. That source archive is statewide even for a small AOI; versioned filenames let a later FNAI release be cached separately. Parcel selection and other source queries still use the exact AOI.
 
 For statewide work, repeat the same command county by county, using one county polygon and a distinct `--region` each time. This bounds each request and gives the later pipeline a county-sized unit of work. The fetch command retrieves source data only; indicators and scoring run in the pipeline. DEP describes the [statewide land-use/land-cover layer](https://geodata.dep.state.fl.us/datasets/FDEP::statewide-land-use-land-cover/about) and [Florida Hydrography Dataset](https://floridadep.gov/dear/watershed-services-program/content/about-florida-hydrography-dataset); the [FNAI GIS data page](https://www.fnai.org/publications/gis-data) publishes Florida Conservation Lands; and the parcel service is published through [Florida's cadastral GIS data service](https://floridarevenue.com/property/Pages/DataPortal_RequestAssessmentRollGISData.aspx).
 
-## County processing
+## County AOIs and statewide work
 
-The fetch stage is county-AOI based, so statewide work should fetch one county at a time. For example, after obtaining a county-boundary layer:
-
-```bash
-uv run python -m florida_mapper.fetch \
-  --aoi-file data/raw/florida_counties.gpkg \
-  --aoi-layer counties \
-  --region hillsborough \
-  --sources all
-```
-
-This produces that county's parcels, land cover, hydrography, and FNAI conservation lands in `data/raw/fetched/hillsborough/`. The existing parcel-overlap command can then use the fetched parcel and conservation extracts:
+The pipeline can run a single county AOI if you supply a polygon file containing that county.
+The repository does not include county boundaries, select a county from a multi-county layer, or
+automatically loop over all 67 counties. `--aoi-file` reads every usable feature in the selected
+layer and treats them together as one AOI, so provide a file/layer for just one county per run.
 
 ```bash
-uv run python -m florida_mapper \
-  --parcels data/raw/fetched/hillsborough/parcels.gpkg \
-  --parcel-id-column PARCEL_ID \
-  --protected data/raw/fetched/hillsborough/fnai_flma.gpkg \
-  --protected-layer fnai_flma \
-  --target-crs EPSG:6439 \
-  --output data/processed/counties/hillsborough_parcel_review.gpkg
+uv run --no-sync python -m florida_mapper.pipeline \
+  --aoi-file path/to/one_county.gpkg --aoi-layer county \
+  --region county_name --target-crs EPSG:6439 \
+  --preset low_assessed_value_connectivity
 ```
 
-The fetching step is implemented for all four sources. Use a separate `--region` and output path for each county so completed counties remain available if a later county run needs to be repeated. Viewers display what the pipeline has already written; they do not fetch data themselves.
+Use a distinct `--region` for each county so its source extracts and outputs stay separate. This
+is manual county-by-county operation, not a statewide batch runner. Each county's scores are
+standardised within that AOI and are not directly comparable as statewide ranks. ArcGIS sources
+are fetched again on normal runs; `--skip-fetch` reuses local extracts but does not check their
+freshness.
 
-Use `--parcel-columns FIELD1,FIELD2` to keep additional non-sensitive fields required for analysis. Avoid carrying owner names, mailing or site addresses, contact details, or sale records into derived outputs unless the project has a clear need for them. Use a projected CRS with linear units; the program converts calculated areas to square metres.
+## Additional data sources under consideration
 
-## Data sources to investigate
-
-- Florida statewide parcels: Florida Geospatial Open Data Portal.
-- Florida Conservation Lands / managed areas: Florida Natural Areas Inventory (FNAI).
-- Later additions: Florida Cooperative Land Cover (FWC), Florida Ecological Greenways Network, wetlands/floodplains, and a documented development-pressure layer.
+Potential later additions: Florida Cooperative Land Cover (FWC), Florida Ecological Greenways Network, wetlands/floodplains, and a documented development-pressure layer.
 
 Do not commit raw or restricted datasets. The repository ignores files under `data/raw/` and `data/processed/`.
 
@@ -296,16 +282,15 @@ against `score_parcels` and requires exact agreement, the other boots the standa
 switches presets, selects and clears a parcel (and also needs `jsdom`). Without Node they skip,
 so a passing suite does not by itself prove the viewer agrees with the pipeline -- install Node
 before relying on it, or repeat the comparison in a browser (serve the viewer, run the page's
-`scoreAll()` at each weight set, and compare with `score_parcels` at the same weights). Tests that read a real pipeline output skip when
-`data/processed/hillsborough_river_parcel_scored.gpkg` is absent.
+`scoreAll()` at each weight set, and compare with `score_parcels` at the same weights). Tests that read generated pipeline outputs skip when the required local data is absent.
 
 Lint only the files you change (`uv run --no-sync ruff check <files>`); do not run
 `ruff --fix` across the tree.
 
 ## Status and next steps
 
-Open issues, known test failures and pending decisions are tracked in
-[docs/PROJECT_OVERVIEW.md](docs/PROJECT_OVERVIEW.md#known-issues).
+Current limitations and next steps are tracked in
+[docs/PROJECT_OVERVIEW.md](docs/PROJECT_OVERVIEW.md#current-limitations-and-next-steps).
 
 ## Layout
 
