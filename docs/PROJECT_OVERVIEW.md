@@ -85,6 +85,19 @@ deliberately: these are the caveats a reader needs before trusting a score.
   `app.js`. They are held together by tests that require exact agreement, not by construction.
   Those tests need Node and skip without it.
 
+### Verification record
+
+- Both Node scripts were run for the first time on 2026-12-14. `verify_scoring.mjs` on Upper
+  Myakka: 318 scored on both sides, max score difference 0, zero class mismatches,
+  32 / 64 / 222. `render_check.mjs` boots the standalone page, switches all three presets, and
+  selects and clears a parcel.
+- With Node and `jsdom` installed the suite is 84 passed, 0 skipped. Without Node it is
+  82 passed, 2 skipped, which is how it runs on the development machine.
+- Running them found a real defect: `render_check.mjs` loaded `jsdom` with a bare ESM import,
+  which ignores `NODE_PATH`, while the test's probe used CommonJS `require`, which honours it.
+  The probe reported jsdom present and the script then failed, so the test failed instead of
+  skipping. It now loads jsdom through `createRequire`, matching `verify_scoring.mjs`.
+
 ### Decisions for the subject-matter lead
 
 - Eligibility currently requires at least 5 acres and 10% combined natural cover and wetland.

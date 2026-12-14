@@ -318,7 +318,11 @@ against `score_parcels` and requires exact agreement, the other boots the standa
 switches presets, selects and clears a parcel (and also needs `jsdom`). Without Node they skip,
 so a passing suite does not by itself prove the viewer agrees with the pipeline -- install Node
 before relying on it, or repeat the comparison in a browser (serve the viewer, run the page's
-`scoreAll()` at each weight set, and compare with `score_parcels` at the same weights). Tests that read generated pipeline outputs skip when the required local data is absent.
+`scoreAll()` at each weight set, and compare with `score_parcels` at the same weights).
+With Node and `jsdom` installed the suite is 84 passed, 0 skipped; without Node, 82 passed,
+2 skipped. Both Node scripts were last run on 2026-12-14 and agreed with the pipeline exactly
+on Upper Myakka. Tests that read generated pipeline outputs skip when the required local data
+is absent.
 
 Lint only the files you change (`uv run --no-sync ruff check <files>`); do not run
 `ruff --fix` across the tree.

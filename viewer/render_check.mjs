@@ -1,7 +1,12 @@
 /* Boots the standalone viewer page in a headless DOM, with MapLibre stubbed (it needs
  * WebGL). Proves the data loads and the panels render; it cannot judge the map's looks. */
 import { readFileSync } from "node:fs";
-import { JSDOM } from "jsdom";
+import { createRequire } from "node:module";
+
+// Resolved with require, not a bare ESM import, so it is found the same way the test's
+// availability probe looks for it. An ESM import ignores NODE_PATH, so the probe could
+// report jsdom present and this script still fail to load it.
+const { JSDOM } = createRequire(import.meta.url)("jsdom");
 
 const pagePath = process.argv[2];
 const viewerDir = pagePath.replace(/[^/]+$/, "");
