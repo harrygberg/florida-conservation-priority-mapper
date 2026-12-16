@@ -205,11 +205,16 @@ or in the list, pins a **Selected parcel** panel above the list with its rank, s
 each indicator's contribution, the weight coverage and the underlying measurements. It also
 highlights and scrolls to its row (a parcel ranked below 25 is added after the list), and
 zooms the map to it with a heavier outline. Clear it with the panel's Clear button, Esc,
-clicking the row again, or clicking empty map. The theme button switches light and dark, and
-swaps the basemap with it.
+clicking the row again, or clicking empty map.
 
 MapLibre GL is vendored under `viewer/vendor/` rather than loaded from a CDN, so an
 unreachable CDN cannot break a demo. Map tiles still need a network connection.
+
+The viewer has one basemap, Esri's dark canvas. A light theme over OpenStreetMap tiles was
+removed: OSM's volunteer servers answered `403 Access blocked` for every tile, because a page
+like this one does not meet their tile usage policy and a browser cannot send the identifying
+User-Agent the policy asks for. Any replacement light basemap needs a provider whose terms
+cover this use.
 
 ## Run the whole workflow for a region
 

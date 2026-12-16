@@ -9,21 +9,17 @@
  */
 "use strict";
 
-const BASEMAPS = {
-  dark: {
-    id: "esri-dark",
-    tiles: "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}",
-    attribution: "Tiles &copy; Esri",
-  },
-  light: {
-    id: "osm",
-    tiles: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-  },
+// One basemap only. The light theme used OpenStreetMap's volunteer tile servers, whose usage
+// policy this kind of page does not satisfy -- they answered 403 "Access blocked" for every
+// tile. A browser cannot send the identifying User-Agent that policy asks for, so the light
+// theme was removed rather than left with a broken map.
+const BASEMAP = {
+  id: "esri-dark",
+  tiles: "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}",
+  attribution: "Tiles &copy; Esri",
 };
 // Esri's dark canvas has no tiles past zoom 16 and draws "Map data not yet available" there.
-// Capping the source makes MapLibre stretch zoom-16 tiles instead, for both basemaps, since
-// a theme switch swaps the tiles but keeps the source.
+// Capping the source makes MapLibre stretch zoom-16 tiles instead.
 const BASEMAP_MAX_ZOOM = 16;
 
 const TOP_N = 25;
@@ -31,7 +27,6 @@ const METHOD_LABELS = { percentile: "percentile", minmax: "min-max", robust_minm
 const CLASS_LABELS = { high: "High priority", medium: "Medium priority", low: "Low priority" };
 
 const state = {
-  theme: "dark",
   weights: {},
   preset: 0, // index into presetList(): the preset the weights started from
   selected: null,
@@ -183,7 +178,7 @@ function featureCollection() {
 }
 
 function buildMap() {
-  const base = BASEMAPS[state.theme];
+  const base = BASEMAP;
   map = new maplibregl.Map({
     container: "map",
     style: {
@@ -249,15 +244,6 @@ function refreshMap() {
   map.setPaintProperty("parcel-line", "line-color", outline);
   map.setPaintProperty("parcel-selected-halo", "line-color", halo);
   map.setPaintProperty("parcel-selected", "line-color", line);
-}
-
-function swapBasemap() {
-  const base = BASEMAPS[state.theme];
-  const src = map.getSource("base");
-  if (src && src.setTiles) {
-    src.setTiles([base.tiles]);
-    refreshMap();
-  }
 }
 
 function boundsOf(geometry) {
@@ -537,13 +523,6 @@ function recompute() {
   refreshMap();
 }
 
-function setTheme(next) {
-  state.theme = next;
-  document.documentElement.setAttribute("data-theme", next);
-  $("#theme-label").textContent = next === "dark" ? "Light" : "Dark";
-  if (map) swapBasemap();
-}
-
 /* ---------- boot ---------- */
 
 async function boot() {
@@ -590,7 +569,6 @@ async function boot() {
     $("#measured").remove();
   }
 
-  $("#theme").addEventListener("click", () => setTheme(state.theme === "dark" ? "light" : "dark"));
   $("#reset").addEventListener("click", () => {
     applyPreset(state.preset);
     recompute();

@@ -1,15 +1,10 @@
 /* Florida Conservation Priority Mapper -- viewer
    Two palettes rather than one inverted: the same green cannot hold contrast on a
    tannin ground and on survey paper. */
-:root[data-theme="dark"] {
+:root {
   --bg:#121714; --panel:#1a211d; --line:#2c3630; --fg:#e4e9e2; --muted:#93a099;
   --hi:#7fbf9b; --md:#d8a14a; --lo:#63777e; --none:#5b6a62; --hover:#222b26;
   --shadow:0 6px 22px rgba(0,0,0,.45);
-}
-:root[data-theme="light"] {
-  --bg:#edeee8; --panel:#f7f8f3; --line:#c9cdc2; --fg:#161d19; --muted:#566058;
-  --hi:#1f6b4e; --md:#a96a14; --lo:#55676d; --none:#aeb5a9; --hover:#e3e6dd;
-  --shadow:0 6px 22px rgba(0,0,0,.12);
 }
 *{box-sizing:border-box}
 html,body{height:100%;margin:0}

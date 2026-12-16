@@ -81,6 +81,11 @@ deliberately: these are the caveats a reader needs before trusting a score.
 - **Preflight approximates.** It estimates requests at `maxRecordCount` though the fetch
   batches at 500, and counts features by envelope (1,654 counted, 1,538 kept; the extra 116
   lie 0.7-84 m outside the AOI).
+- **The viewer has one basemap.** A light theme over OpenStreetMap tiles was removed on
+  2026-12-15 after OSM returned `403 Access blocked` for every tile: a page served from a file
+  or from localhost does not satisfy their tile usage policy, and a browser cannot set the
+  identifying User-Agent it asks for. Esri's dark canvas is the only basemap, and it has no
+  tiles past zoom 16, so the source is capped there and MapLibre stretches them beyond it.
 - **Two implementations of the scoring rules exist** -- `scoring.py` and the viewer's
   `app.js`. They are held together by tests that require exact agreement, not by construction.
   Those tests need Node and skip without it.
